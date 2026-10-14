@@ -1,0 +1,9 @@
+Artifact validation: PASS
+Formal JSON Schema: valid Draft 2020-12
+Four packaged examples: passed schema validation
+Ten deliberately invalid inputs: rejected
+Malformed-request response shape: passed
+Example request/response ID continuity: passed
+Workspace Agent behaviour: NOT RUN
+Live ReadMe retrieval: NOT CONFIGURED
+Automatic handoffs: NOT CONFIGURED

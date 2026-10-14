@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "message_type": "KB_RESPONSE",
+  "case_id": "TEST-CASE-001",
+  "request_id": "TEST-CASE-001-KB-001",
+  "sender": "KnowledgeBase",
+  "sender_version": "0.3",
+  "recipient": "CustomerSupport",
+  "payload": {
+    "decision": "RETRIEVAL_FAILURE",
+    "retrieval_status": "UNAVAILABLE",
+    "knowledge_mode": "NONE",
+    "answer": null,
+    "supported_information": [],
+    "sources": [],
+    "clarification_questions": [],
+    "missing_information": [],
+    "limitations": [
+      "Example fixture: the approved ReadMe API retrieval tool is not configured."
+    ],
+    "escalation_reason": null,
+    "validation_errors": [],
+    "decision_explanation": "Example fixture only. Documentation could not be retrieved; this does not establish that the documentation lacks an answer."
+  }
+}

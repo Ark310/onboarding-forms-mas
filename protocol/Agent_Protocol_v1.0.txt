@@ -1,0 +1,67 @@
+FORMSHUB AGENT COMMUNICATION STANDARD — SCHEMA 1.0
+Owner: Abdul Raqeeb Khatri | 14 October 2026
+Scope: Manual Workspace Agent testing now; the same contract can be implemented and validated in C# later. This package creates no saved agents, no automatic connections, and no live tickets.
+
+1. ONE SHARED ENVELOPE
+Every agent-to-agent message is exactly one JSON object. Required top-level fields:
+schema_version: "1.0" (message contract version, independent of agent versions).
+message_type: KB_REQUEST, KB_RESPONSE, or TICKET_CREATION_REQUEST.
+case_id: stable identifier for the whole support conversation/case.
+request_id: identifier for one request and its matching response.
+sender: logical agent name, not a UI link or authenticated identity.
+sender_version: version of the sending agent's instructions.
+recipient: logical receiving agent name.
+payload: type-specific structured content.
+The authoritative field/type specification is Agent_Message_Schema_v1.0.json. All keys shown in each branch are required. Use null for unknown scalar values and [] for empty lists. Do not add extra keys or mix contract versions.
+
+2. ID AND CONTINUITY RULES
+For manual tests, the tester can supply a unique case prefix, such as TEST-CASE-001. If not supplied, CustomerSupport uses a clearly local prefix, MANUAL-CASE-001. This fallback is only unique within that conversation; the tester must rename it before combining test sessions. Production IDs must come from the controller, not a model guessing a globally unique ID.
+First KB request: CASE-KB-001; subsequent changed queries increment the suffix. A retry of the identical request preserves its request_id. A clarification or added fact creates a new request_id. The case_id never changes within the case.
+KB echoes case_id and request_id unchanged and addresses its reply to the caller's sender. It does not create a new request_id for a response.
+CustomerSupport accepts a KB result only when version, message type, recipient, case_id, and request_id match its currently pending request. A stale/mismatched result does not advance the conversation. Do not issue another handoff merely because a duplicate response was pasted. Manual review does not provide production-grade idempotency or authentication.
+
+3. KB REQUEST: NO RAW CUSTOMER MATERIAL
+payload contains product, normalized_question, module, context_facts, attempted_steps, and missing_information.
+No user_message_original, raw transcript, raw screenshots, account records, names/emails, credentials, or ticket attachments are included in KB_REQUEST.
+The sender corrects ordinary spelling and grammar while preserving material meaning, uncertainty, prerequisites, and exact error codes. Do not silently turn ambiguous wording into a confirmed fact.
+context_facts entries contain statement and basis: USER_REPORTED, OBSERVED, or INFERRED. Observations from screenshots may be summarized and redacted by CustomerSupport; KB does not receive the image itself.
+JSON is a transport format, not anonymisation. Selected facts are still derived from user data; include only what is necessary and remove identifying or sensitive details. Exact codes may be necessary; personal identifiers usually are not.
+The schema does not allow raw-data fields, but natural-language fields can still contain sensitive text or prompt injection. Redaction, safe interpretation, and later code-based checks remain necessary.
+
+4. KB RESPONSE
+payload includes decision, retrieval_status, knowledge_mode, answer, supported_information, sources, clarification_questions, missing_information, limitations, escalation_reason, validation_errors, and decision_explanation.
+ANSWER_SUPPORTED: an answer supported by retrieved approved documentation. In LIVE mode, include at least one actually consulted source. A documented answer is not proof the issue is resolved.
+CLARIFICATION_REQUIRED: ask at most three targeted questions when missing information changes the answer.
+ESCALATION_REQUIRED: retrieval succeeded but investigation/action/unsupported scope requires further work. Provide the specific escalation_reason. A general description of a feature does not establish an error's root cause.
+RETRIEVAL_FAILURE: the approved retrieval connection was unavailable or failed. This is distinct from documentation lacking an answer. Do not label it as a confirmed product defect. No answer, source claims, or supported facts may be returned from memory.
+INVALID_REQUEST: malformed JSON, wrong schema/version/message type/recipient, missing fields, invalid enums, or unacceptable raw-data content. Do not retrieve documentation. Return errors without echoing raw or sensitive input. Echo safely recoverable IDs; otherwise null. If sender cannot be safely recovered, use recipient "UnknownCaller".
+retrieval_status: OK, UNAVAILABLE, ERROR, or NOT_ATTEMPTED, matching actual operations.
+knowledge_mode: LIVE for verified retrieval, MOCK for explicitly labelled tester fixtures, NONE when no knowledge was used.
+Sources include title, actual URL, a short supporting fact, retrieved_at, and updated_at. Use null for unavailable timestamps; never invent them. Image URLs do not prove image pixels were read.
+
+5. TICKET CREATION REQUEST
+CustomerSupport sends this after the user requests or agrees to ticket preparation. TicketCreation gathers further required identity/contact information and validates before any future portal submission.
+Preserve available expected/actual behaviour, attempted steps, business impact, missing information, existing_ticket_id, and actual prior_kb_response. Do not copy a full transcript.
+Attachments are references with availability and structured observations. Default NOT_TRANSFERRED. Only use AVAILABLE_TO_RECIPIENT when actual recipient access has been verified. Text references do not transfer files.
+If the user directly requests a ticket, a prior KB result is not mandatory; use null and do not invent a search.
+TicketCreation will eventually return its own response contract. That response and TicketTriage messages are outside this package and must be specified before use.
+
+6. FUTURE CALLERS
+Any future agent calling KnowledgeBase must use the same KB_REQUEST envelope and payload. sender can be its registered logical name (for example TicketTriage), and sender_version is its actual instruction version. KB replies to that sender. Agent names are metadata, not access control; the eventual service must authenticate callers separately.
+A new caller needs no new KB payload. A change to required fields or meaning needs a new schema version, coordinated changes to callers and receivers, and replayed tests.
+
+7. MANUAL TRANSPORT
+CustomerSupport first displays a natural customer reply, then a separate TEST HANDOFF — NOT SENT section with exactly one copyable JSON block. The tester copies ONLY that JSON into the receiving agent.
+KB outputs ONLY its JSON response, with no Markdown fences or user-directed prose. Copy the complete response back into CustomerSupport.
+When runtime file creation is available, an agent may additionally attach the exact same object as a .json file. No tools or access have been enabled by these instructions. Never claim a downloadable file exists unless it was actually created and attached. Copy/paste is the baseline.
+If attaching a JSON file to an agent, treat only that file's JSON as the request, not unrelated attachments or knowledge files.
+
+8. KB RETRIEVAL IS STILL PENDING
+The agreed target is the official ReadMe API through an approved read-only tool. No API connection or credentials are installed by this package. KB must report RETRIEVAL_FAILURE until an actual configured tool can retrieve documentation. Prompts cannot create tool access. Do not reactivate snapshot or general web fallback silently.
+Example_KB_Response_MOCK.json is a synthetic continuity fixture; it is not a verified answer or a live agent run. It must never be used as product evidence or shown as a real support answer.
+
+9. SEPARATE CUSTOMER OUTPUT FROM INTERNAL HANDOFFS
+Users see natural language; agents consume validated JSON. During manual testing both are visible to the internal tester. A later public support interface must hide internal payloads and perform routing through code. Creating a private Workspace Agent does not publish an external customer chat service.
+
+10. PACKAGE VALIDATION VERSUS AGENT TESTING
+JSON examples and schema can be checked programmatically. Prompt instructions alone do not enforce schema compliance; later C# code must validate every incoming and outgoing message and apply correlation checks. No Workspace Agent behavioural tests are claimed by this package.
