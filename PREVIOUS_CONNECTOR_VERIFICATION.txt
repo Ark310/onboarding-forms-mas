@@ -1,0 +1,19 @@
+VERIFICATION — CONNECTOR SOURCE v0.1 — 15 October 2026
+
+Verified in the authoring environment:
+- Release solution build: .NET SDK 10.0.402; ModelContextProtocol.AspNetCore 2.2.0. Build succeeded with 0 errors and 0 warnings.
+- 16 executable Core checks passed, 0 failed, using synthetic HTTP responses and no real credentials.
+- Local browser page returned expected HTML.
+- Local health endpoint returned RUNNING with no key configured.
+- Local search/article HTTP endpoints returned NOT_CONFIGURED rather than inventing content.
+- MCP initialize and tools/list succeeded (2025-03-26 negotiation tested).
+- Exactly search_kb and get_kb_article discovered with read-only annotations.
+- Actual local MCP tools/call requests for both tools returned safe missing-key results.
+
+Not verified:
+- Your ReadMe key, API generation, source version, real search results, and account permissions.
+- Clicking through Windows Visual Studio or running the Windows PowerShell scripts.
+- OpenAI tunnel provisioning/client operation with your credentials.
+- Selecting this connection in your saved Workspace Agent and a live end-to-end answer.
+
+Read-only assurance applies to the application's fixed implemented operations, input validation, credential handling, and public-content checks. It is not a claim that the upstream ReadMe key itself has read-only privileges. This is a private local prototype; do not expose its unauthenticated loopback listener publicly.
