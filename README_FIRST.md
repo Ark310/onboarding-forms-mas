@@ -93,6 +93,10 @@ Type /new for a separate case and /exit to quit. New runs have new IDs; the cons
 keeps history only while it remains open. Disk logs are review records, not an
 implemented resume feature. Cases are capped at 12 user turns / 24k history characters,
 user messages at 4k characters. No hidden truncation or automatic model retry loops.
+Patch v0.3.2 permits exactly ONE extra KB recovery run when the model reports
+UNAVAILABLE without any observed KB call. It preserves the first attempt and stops
+if the second also makes no call. This recovery consumes one extra included model run.
+Sources are checked against successful article-retrieval events before forwarding.
 
 If a model/provider/permission/schema/transport error occurs, the runner stops with
 a local diagnostic path. Preserve the error and ask for help. Do not disable the

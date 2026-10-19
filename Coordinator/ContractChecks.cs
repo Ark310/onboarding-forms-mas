@@ -25,6 +25,10 @@ public static class ContractChecks
         Check("mock output rejected in live mode",()=>{var n=response.DeepClone();n["payload"]!["knowledge_mode"]="MOCK";Reject(()=>Gate.Knowledge(n));});
         Check("schema condition rejects failure with answer",()=>{var n=response.DeepClone();n["payload"]!["decision"]="RETRIEVAL_FAILURE";Reject(()=>Gate.Schema(n,schema,"kb_response"));});
         Check("schema rejects excessive clarification",()=>{var n=response.DeepClone();n["payload"]!["decision"]="CLARIFICATION_REQUIRED";n["payload"]!["clarification_questions"]=JsonNode.Parse("[\"a\",\"b\",\"c\",\"d\"]");Reject(()=>Gate.Schema(n,schema,"kb_response"));});
+        string trace=File.ReadAllText(Path.Combine(root,"Tests","tool-events.synthetic.jsonl"));
+        Check("source evidence matches successful tool result",()=>RetrievalTrace.VerifySources(response,trace));
+        Check("unobserved source evidence is rejected",()=>Reject(()=>RetrievalTrace.VerifySources(response,"")));
+        Check("no-call unavailable result is identified",()=>{var n=response.DeepClone();n["payload"]!["decision"]="RETRIEVAL_FAILURE";n["payload"]!["retrieval_status"]="UNAVAILABLE";if(!RetrievalTrace.UnverifiedUnavailable(n,"")) throw new Exception("Expected unverified access");});
         Console.WriteLine($"{failed} failed"); return failed;
     }
 }

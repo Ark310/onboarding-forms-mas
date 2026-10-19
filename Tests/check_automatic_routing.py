@@ -38,6 +38,12 @@ if(schema.includes('CustomerSupport')){
  result=JSON.parse(fs.readFileSync(process.env.AML_TEST_ROOT+'/Tests/KB_RESPONSE.synthetic.json','utf8'));
  result.case_id=req.case_id;result.request_id=process.env.AML_TEST_MODE==='mismatch'?'WRONG-ID':req.request_id;
  result.recipient=req.sender;
+ const marker=process.env.AML_TEST_ROOT+'/recovery-marker';
+ const firstRecovery=process.env.AML_TEST_MODE==='recover'&&!fs.existsSync(marker);
+ if(firstRecovery)fs.writeFileSync(marker,'synthetic only');
+ if(process.env.AML_TEST_MODE==='unavailable'||firstRecovery){
+  result.payload.decision='RETRIEVAL_FAILURE';result.payload.retrieval_status='UNAVAILABLE';result.payload.knowledge_mode='NONE';result.payload.answer=null;result.payload.sources=[];result.payload.supported_information=[];
+ } else console.log(JSON.stringify({type:'item.completed',item:{type:'mcp_tool_call',server:'formshub-kb',tool:'get_kb_article',status:'completed',error:null,result:{content:[{type:'text',text:JSON.stringify({status:'OK',article:{canonical_url:'https://docs.contoso.example/docs/fixture'}})}]}}}));
 }
 fs.writeFileSync(output,JSON.stringify(result));console.log(JSON.stringify({type:'synthetic.fixture',message:'Not a real model/tool run'}));
 });
@@ -56,6 +62,12 @@ fs.writeFileSync(output,JSON.stringify(result));console.log(JSON.stringify({type
   bad=run('mismatch');assert bad.returncode!=0 and 'Handoff mismatch: request_id' in bad.stderr,bad.stdout+bad.stderr
   assert len(list((target/'Runs').glob('*/001-cs-final.json')))==1
   print('PASS mismatched KB ID stops before final customer response')
-  api=run('api',['--doctor']);assert api.returncode!=0 and 'API-key login is not accepted' in api.stderr,api.stdout+api.stderr
+  unavailable=run('unavailable');assert unavailable.returncode!=0 and 'KB_TOOLS_NOT_VERIFIED' in unavailable.stderr,unavailable.stdout+unavailable.stderr
+  print('PASS repeated no-call unavailable result stops as unverified tool access')
+  recovered=run('recover');assert recovered.returncode==0,recovered.stdout+recovered.stderr
+  assert 'one recovery attempt' in recovered.stdout
+  assert len(list((target/'Runs').glob('*/001-kb-response.json.events.jsonl.attempt1')))==2
+  print('PASS single no-call failure recovers and preserves first attempt')
+  api=run('api' ,['--doctor']);assert api.returncode!=0 and 'API-key login is not accepted' in api.stderr,api.stdout+api.stderr
   print('PASS API-key login rejected; child processes do not inherit key variables')
 finally: server.shutdown();server.server_close()

@@ -1,0 +1,1 @@
+{"type": "item.completed", "item": {"type": "mcp_tool_call", "server": "formshub-kb", "tool": "get_kb_article", "status": "completed", "error": null, "result": {"content": [{"type": "text", "text": "{\"status\": \"OK\", \"article\": {\"canonical_url\": \"https://docs.contoso.example/docs/fixture\", \"text\": \"SYNTHETIC TEST ONLY\"}}"}]}}}

@@ -1,0 +1,48 @@
+FormsHub MAS v0.3.2 — observed tool evidence and bounded recovery
+
+Apply inside the EXISTING FormsHub_MAS_v0.3 folder. Exit the support chat with /exit
+before replacing/rebuilding coordinator files. Keep the ReadMe connector running.
+Extract the ZIP into Documents\FormsHub MAS and replace matching files.
+
+Observed from the uploaded test logs:
+001: four completed KB searches and two successful article retrievals.
+002: no KB tool calls, no recorded top-level error, and a normal turn.completed.
+The second model response claimed unavailable tools; this is not evidence of a
+ReadMe outage. The logs do not establish whether tools were hidden, failed
+startup/discovery, or were overlooked by the model. Firecrawl auth noise does not
+by itself establish the root cause of this normal KB turn.
+
+Changes:
+- KB instructions explicitly address deferred discovery and truthful access claims.
+- No-call UNAVAILABLE responses permit one recovery attempt; first attempt output,
+  events and diagnostics are retained with .attempt1 suffixes. No infinite retry.
+- A second no-call response stops with KB_TOOLS_NOT_VERIFIED before it is forwarded
+  as a customer-facing documentation outage.
+- Source URLs in KB responses must match successful get_kb_article events in that
+  same run. A model's LIVE claim alone is insufficient.
+- Customer Support wording distinguishes tool access from an upstream outage.
+- Includes the v0.3.1 source.title schema correction.
+
+No connector change, new keys, account changes, paid hosting, or SDK API calls.
+A recovery attempt consumes one extra Codex model run from applicable allowance.
+This safeguard is not proof that the underlying intermittent tool visibility issue
+is fixed. A live Windows retry is still necessary. Do not disable sandbox or use
+API keys to work around an error.
+
+From the existing FormsHub_MAS_v0.3 PowerShell prompt:
+dotnet build .\FormsHub.MAS.sln --configuration Release --disable-build-servers -m:1
+dotnet run --project .\Coordinator\FormsHub.Coordinator.csproj --configuration Release --no-build -- --self-test
+Expected: 16 PASS lines, 0 failed. Then:
+dotnet run --project .\Coordinator\FormsHub.Coordinator.csproj --configuration Release --no-build
+
+The previous console history is not reloaded on restart. Test directly with:
+I am an administrator creating a team in Manage Teams. I filled in the team details,
+selected users, assigned modules and forms, and configured form permissions. Clicking
+Save returns HTTP 500 and the team is not created. I tried twice with the same result.
+What should I do?
+
+Verification in authoring: Release build passed with 0 warnings/errors. Sixteen
+coordinator checks, sixteen connector checks, and five synthetic subprocess tests
+passed. The new integration regression failed against the previous runner, then
+passed with the guard/recovery implementation. The subprocess tests use a fake CLI,
+not real OpenAI model calls; they do not prove live Windows tool discovery.
