@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "message_type": "KB_RESPONSE",
+  "case_id": "TEST-CASE-001",
+  "request_id": "TEST-CASE-001-KB-001",
+  "sender": "KnowledgeBase",
+  "sender_version": "0.3",
+  "recipient": "CustomerSupport",
+  "payload": {
+    "decision": "ANSWER_SUPPORTED",
+    "retrieval_status": "OK",
+    "knowledge_mode": "LIVE",
+    "answer": "TEST FIXTURE ONLY: This simulated KB response describes team setup. It is not a verified product answer.",
+    "supported_information": [],
+    "sources": [
+      {
+        "title": "SYNTHETIC FIXTURE - not a real article",
+        "url": "https://docs.contoso.example/docs/fixture",
+        "supporting_fact": "Synthetic validator test only",
+        "retrieved_at": "2026-10-19T15:00:00Z",
+        "updated_at": null
+      }
+    ],
+    "clarification_questions": [],
+    "missing_information": [],
+    "limitations": [
+      "Synthetic response for manual continuity testing; not a live KB result."
+    ],
+    "escalation_reason": null,
+    "validation_errors": [],
+    "decision_explanation": "Synthetic fixture supplied by the tester to test request/response matching."
+  }
+}

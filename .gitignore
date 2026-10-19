@@ -7,3 +7,4 @@
 .env.*
 secrets.json
 logs/
+Runs/

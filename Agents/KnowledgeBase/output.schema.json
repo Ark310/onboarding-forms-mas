@@ -1,0 +1,175 @@
+{
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "enum": [
+        "1.0"
+      ],
+      "type": "string"
+    },
+    "message_type": {
+      "enum": [
+        "KB_RESPONSE"
+      ],
+      "type": "string"
+    },
+    "case_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "request_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sender": {
+      "enum": [
+        "KnowledgeBase"
+      ],
+      "type": "string"
+    },
+    "sender_version": {
+      "type": "string"
+    },
+    "recipient": {
+      "type": "string"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "decision": {
+          "enum": [
+            "ANSWER_SUPPORTED",
+            "CLARIFICATION_REQUIRED",
+            "ESCALATION_REQUIRED",
+            "RETRIEVAL_FAILURE",
+            "INVALID_REQUEST"
+          ]
+        },
+        "retrieval_status": {
+          "enum": [
+            "OK",
+            "UNAVAILABLE",
+            "ERROR",
+            "NOT_ATTEMPTED"
+          ]
+        },
+        "knowledge_mode": {
+          "enum": [
+            "LIVE",
+            "MOCK",
+            "NONE"
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supported_information": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "supporting_fact": {
+                "type": "string"
+              },
+              "retrieved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "title",
+              "url",
+              "supporting_fact",
+              "retrieved_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "clarification_questions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing_information": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "escalation_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "validation_errors": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "decision_explanation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "decision",
+        "retrieval_status",
+        "knowledge_mode",
+        "answer",
+        "supported_information",
+        "sources",
+        "clarification_questions",
+        "missing_information",
+        "limitations",
+        "escalation_reason",
+        "validation_errors",
+        "decision_explanation"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "schema_version",
+    "message_type",
+    "case_id",
+    "request_id",
+    "sender",
+    "sender_version",
+    "recipient",
+    "payload"
+  ],
+  "additionalProperties": false
+}

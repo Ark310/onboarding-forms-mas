@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "customer_reply": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "RESPOND",
+        "ASK_KB",
+        "PREPARE_TICKET"
+      ]
+    },
+    "handoff_json": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "customer_reply",
+    "action",
+    "handoff_json"
+  ],
+  "additionalProperties": false
+}

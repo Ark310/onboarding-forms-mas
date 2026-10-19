@@ -1,4 +1,0 @@
-Distribution: FormsHub_Local_POC_v0.2
-Connector retrieval implementation: v0.1 (unchanged)
-Agent contract: 1.0
-Local KB instructions: 0.4

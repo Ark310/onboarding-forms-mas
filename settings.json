@@ -1,0 +1,6 @@
+{
+  "Model": "gpt-5.6-sol",
+  "CodexJsPath": "",
+  "NodePath": "node.exe",
+  "TimeoutSeconds": 180
+}

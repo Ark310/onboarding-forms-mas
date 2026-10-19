@@ -1,4 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><UserSecretsId>formshub-kb-connector-local-v010</UserSecretsId><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup>
-  <ItemGroup><PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" /><ProjectReference Include="../FormsHub.KbConnector.Core/FormsHub.KbConnector.Core.csproj" /></ItemGroup>
-</Project>

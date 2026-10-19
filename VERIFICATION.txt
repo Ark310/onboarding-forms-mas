@@ -1,0 +1,32 @@
+FormsHub MAS v0.3 — 19 October 2026
+
+Authoring environment: Linux x64, .NET SDK 10.0.402.
+Release build of FormsHub.MAS.sln: passed, 0 warnings, 0 errors.
+Connector: 16 existing synthetic HTTP checks passed, 0 failed.
+Coordinator: 12 schema/correlation/evidence checks passed, 0 failed.
+Process-level synthetic integration checks: 3 passed.
+- Automatic CustomerSupport -> KB -> CustomerSupport routing with separate child processes,
+  preserved IDs and saved handoff artifacts, including paths containing spaces.
+- A mismatched KB request ID stops before a customer-facing final response is generated.
+- API-key login is rejected and child key environment variables are removed.
+
+The integration harness uses a fake Node CLI and fake health endpoint in a temporary
+folder. It never calls a model, ReadMe, or a real ticket portal. Its fixture has LIVE
+fields solely to exercise the gate and is clearly named synthetic. It is not product evidence.
+Coordinator schema gates were initially run against unimplemented stubs and failed,
+then passed after implementation. No real Codex login/model call was performed by
+this authoring environment.
+
+Not yet verified:
+- Actual Windows Server 2019 non-interactive Codex invocation on your machine.
+- Your installed CLI's supported options and configured npm installation path.
+- Live automatic CustomerSupport/KB handoff using your Business allowance.
+- Customer conversation quality, robust redaction/injection handling, or all edge cases.
+- Screenshot ingestion, production isolation, ticket creation, or ticket triage automation.
+
+Previously observed in the user's v0.2 setup: live ReadMe article/search, Codex MCP
+article call, supported KB answers, invalid-input rejection, clarification, escalation,
+retrieval failure and recovery. Those are historical manual tests, not v0.3 live tests.
+
+Archive validation: all bundled JSON parsed; ZIP CRC integrity checked. Source only;
+bin/obj, git metadata, credentials, and runtime conversations are excluded.
