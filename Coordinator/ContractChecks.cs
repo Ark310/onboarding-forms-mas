@@ -17,6 +17,8 @@ public static class ContractChecks
         Check("wrong correlation rejected",()=>{var n=request.DeepClone();n["case_id"]="other";Reject(()=>Gate.Correlate(n,"KB_REQUEST", "TEST-CASE-001","TEST-CASE-001-KB-001","CustomerSupport","KnowledgeBase"));});
         Check("valid correlation accepted",()=>Gate.Correlate(request,"KB_REQUEST","TEST-CASE-001","TEST-CASE-001-KB-001","CustomerSupport","KnowledgeBase"));
         var response=JsonNode.Parse(File.ReadAllText(Path.Combine(root,"Tests","KB_RESPONSE.synthetic.json")))!;
+        var outputSchema=JsonNode.Parse(File.ReadAllText(Path.Combine(root,"Agents","KnowledgeBase","output.schema.json")))!;
+        Check("provider output schema accepts complete KB source including title",()=>Gate.Standalone(response,outputSchema));
         Check("valid live evidence state accepted",()=>{Gate.Schema(response,schema,"kb_response");Gate.Knowledge(response);});
         Check("unsupported answer rejected",()=>{var n=response.DeepClone();n["payload"]!["sources"]=new JsonArray();Reject(()=>Gate.Knowledge(n));});
         Check("source outside approved domain rejected",()=>{var n=response.DeepClone();n["payload"]!["sources"]![0]!["url"]="https://example.com/docs/test";Reject(()=>Gate.Knowledge(n));});

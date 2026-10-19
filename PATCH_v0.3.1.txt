@@ -1,0 +1,33 @@
+FormsHub MAS v0.3.1 schema patch — 19 October 2026
+
+Applies to the existing FormsHub_MAS_v0.3 folder. Extract into Documents\FormsHub MAS
+and replace the matching files. Do not extract into an extra patch-named folder.
+
+Files changed:
+- Agents/KnowledgeBase/output.schema.json: restores the source.title property
+  that was listed in required but missing from properties. This caused OpenAI
+  invalid_json_schema HTTP 400 before the KB model could run.
+- Coordinator/ContractChecks.cs: adds a regression check that the provider output
+  schema accepts a complete KB response source including title.
+
+The schema converter had treated the JSON field name title as removable schema
+metadata. JSON properties are field names; they must be preserved during conversion.
+
+The connector, credentials, prompts, and runtime routing are unchanged.
+The Firecrawl authentication message was not the invalid-schema root cause.
+
+Build from FormsHub_MAS_v0.3:
+dotnet build .\FormsHub.MAS.sln --configuration Release --disable-build-servers -m:1
+Then run:
+dotnet run --project .\Coordinator\FormsHub.Coordinator.csproj --configuration Release --no-build -- --self-test
+Expected: 13 PASS lines, 0 failed. This does not use model allowance.
+Then start:
+dotnet run --project .\Coordinator\FormsHub.Coordinator.csproj --configuration Release --no-build
+At You:, enter the original team/permissions question.
+
+Validation: regression initially failed on the original schema with Unexpected
+field title, then all 13 coordinator checks passed after the fix. Strict object
+required/properties consistency checked recursively for both role output schemas.
+Three synthetic subprocess integration checks passed after the fix. These do not
+call a real model. Provider acceptance and the live automatic handoff still need
+to be retested on your machine; no live model call was made in authoring.
