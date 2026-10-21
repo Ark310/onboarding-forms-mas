@@ -47,6 +47,7 @@ public sealed class PortalFallback(Settings settings) : IAsyncDisposable
         var login=await runner.DoctorAsync(ct);
         if(!login.LoggedIn)return Failure("Private review login unavailable. Run Start-Private-Login.cmd once; no credentials were copied.");
         Console.WriteLine($"  [Portal] searching and ranking live tickets (inspection cap {settings.PortalMaxTickets})...");
+        var stageClock=System.Diagnostics.Stopwatch.StartNew();
         PlaywrightPortalEvidenceReader.RawBatch raw;
         try {
             // Also detects expired sessions during a long demo. Valid sessions need no interaction.
@@ -58,6 +59,7 @@ public sealed class PortalFallback(Settings settings) : IAsyncDisposable
 
         } catch(OperationCanceledException){throw;}
           catch { Console.WriteLine("  [Portal] retrieval unavailable; " + (browser?.StartupDiagnostic ?? "browser=unavailable")); return Failure("Portal retrieval failed. No ticket content was released."); }
+        Console.WriteLine($"  [Timing] portal search/extraction: {stageClock.Elapsed.TotalSeconds:F1}s");stageClock.Restart();
         var limits=raw.RetrievalLimits.ToList();
         limits.Add($"Bounded multi-query description/comment search: up to {settings.PortalMaxQueries} phrases, {settings.PortalPagesPerQuery} pages per search, {settings.PortalMaxTickets} ranked tickets. Not exhaustive; image text is not searchable in portal text fields.");
         limits.Add("Internal owner POC only. External comment visibility and cross-customer reuse are unverified.");
@@ -69,19 +71,29 @@ public sealed class PortalFallback(Settings settings) : IAsyncDisposable
         if(raw.Items.Count>0)Console.WriteLine("  [PiiReview] reviewing locally filtered live evidence...");
         var items=raw.Items.SelectMany(x=>EvidenceChunker.Prepare(x.SourceRef,x.Kind,x.RawHtml,limits)).ToList();
         var vision=new ScreenshotReview(runner);
-        var imageCache=new Dictionary<string,string?>();
-        foreach(var img in raw.Images ?? []) {
-            Console.WriteLine("  [PiiReview] reading one private ticket image...");
+        var imageGroups=(raw.Images??[]).GroupBy(x=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(x.Png))).ToArray();
+        using var imageSlots=new SemaphoreSlim(2);
+        var observations=await Task.WhenAll(imageGroups.Select(async group=> {
+            await imageSlots.WaitAsync(ct);
+            try {
+                Console.WriteLine("  [PiiReview] reading private ticket image...");
+                var first=group.First();var text=await vision.ReadAsync(caseId,first.SourceRef,first.Png,ct);
+                return (Key:group.Key,Text:text);
+            }finally{imageSlots.Release();}
+        }));
+        var imageCache=observations.ToDictionary(x=>x.Key,x=>x.Text);
+        foreach(var img in raw.Images??[]) {
             var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(img.Png));
-            if(!imageCache.TryGetValue(digest,out var observation)) {
-                observation=await vision.ReadAsync(caseId,img.SourceRef,img.Png,ct);imageCache[digest]=observation;
-            }
+            var observation=imageCache[digest];
             if(observation is not null)items.Add(new(img.SourceRef,"IMAGE_OBSERVATION",observation));
             else limits.Add("One image could not be safely read; image coverage is incomplete.");
             Array.Clear(img.Png);
         }
+        Console.WriteLine($"  [Timing] image review: {stageClock.Elapsed.TotalSeconds:F1}s");stageClock.Restart();
         var bridge=new PortalEvidenceBridge(new CodexPiiReviewModel(runner),new ProgressTicketChecker(runner));
-        return await bridge.ReviewAsync(question,caseId,requestId,raw.TicketsInspected,items,limits,ct,PrivateFindingStore.Save);
+        var result=await bridge.ReviewAsync(question,caseId,requestId,raw.TicketsInspected,items,limits,ct,PrivateFindingStore.Save);
+        Console.WriteLine($"  [Timing] text/privacy/relevance review: {stageClock.Elapsed.TotalSeconds:F1}s");
+        return result;
 
         JsonNode Failure(string limitation) {
             var r=TicketFinding.Create(caseId,requestId,"RETRIEVAL_FAILURE",limitations:[limitation]);

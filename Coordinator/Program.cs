@@ -12,7 +12,7 @@ string FindRoot() {
     foreach(var origin in new[]{Directory.GetCurrentDirectory(),AppContext.BaseDirectory})
         for(var dir=new DirectoryInfo(origin);dir is not null;dir=dir.Parent)
             if(File.Exists(Path.Combine(dir.FullName,"settings.json")) && Directory.Exists(Path.Combine(dir.FullName,"Shared"))) return dir.FullName;
-    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.6.0 folder.");
+    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.6.1 folder.");
 }
 try {
     string root=FindRoot();

@@ -114,6 +114,9 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
 
         try
         {
+            // Clear both verified text filters: retained form state must not AND the previous question into this one.
+            await Page.Locator(VerifiedSelectors.DescriptionContainsInput).FillAsync("",new(){Timeout=StepTimeoutMs});
+            await Page.Locator(VerifiedSelectors.CommentsContainInput).FillAsync("",new(){Timeout=StepTimeoutMs});
             var input = Page.Locator(inputSelector);
             if (await input.CountAsync() != 1) return new(PortalLookupStatus.NavigationFailure, _currentSearchId, 0, ProbeStep.FillSearchTerm);
             await input.FillAsync(request.SearchTerm, new() { Timeout = StepTimeoutMs });

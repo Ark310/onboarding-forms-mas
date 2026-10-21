@@ -27,11 +27,19 @@ public sealed class PortalEvidenceBridge(IPiiReviewModel pii, ITicketCheckModel 
             pending.AddRange(ticket);ticketCount++;
         }
         if(pending.Count>0)batches.Add(pending.ToArray());
-        foreach(var batch in batches) {
-            ct.ThrowIfCancellationRequested();
-            EvidencePipeline.PrivateFinding? finding=null;
-            var report=await new EvidencePipeline(pii,checker).RunAsync(caseId,requestId,tickets,question,batch,
-                ModelPolicyGate.ForOwnerAuthorizedPrivatePoc(),ct,x=>finding=x);
+        using var concurrency=new SemaphoreSlim(2);
+        var reviews=await Task.WhenAll(batches.Select(async batch=> {
+            await concurrency.WaitAsync(ct);
+            try {
+                EvidencePipeline.PrivateFinding? finding=null;
+                var report=await new EvidencePipeline(pii,checker).RunAsync(caseId,requestId,tickets,question,batch,
+                    ModelPolicyGate.ForOwnerAuthorizedPrivatePoc(),ct,x=>finding=x);
+                return (Report:report,Finding:finding);
+            }finally{concurrency.Release();}
+        }));
+        // Aggregate in input order, not completion order, so evidence references remain stable.
+        foreach(var review in reviews) {
+            var report=review.Report;var finding=review.Finding;
             blocked|=report.ItemsBlockedLocally+report.ItemsBlockedPostReview>0;
             foreach(var reason in report.Items.Where(x=>x.Reason!=BlockReason.None).GroupBy(x=>x.Reason)) {
                 var note=$"Review diagnostic: {reason.Key}; items={reason.Count()}.";
@@ -41,11 +49,13 @@ public sealed class PortalEvidenceBridge(IPiiReviewModel pii, ITicketCheckModel 
             if(finding is null){failed=true;continue;}
             reviewed=true;internalSink?.Invoke(finding);
             if(finding.Confidence=="LOW"){notes.Add("Low-confidence ticket interpretation withheld.");continue;}
-            var useful=finding.Items.Where(x=>x.Classification is "SUSPECTED_CAUSE" or "CONFIRMED_RESOLUTION" or "FIX_REPORTED" or "ENHANCEMENT_REQUESTED" or "DEVELOPMENT_IN_PROGRESS" or "PROPOSED_WORKAROUND").ToArray();
+            var relevant=finding.Items.GroupBy(x=>x.SourceRef[..6]).Where(g=>EvidenceRelevance.ContextCompatible(question,string.Join("\n",g.Select(x=>x.SanitizedText)))).SelectMany(x=>x).ToArray();
+            if(relevant.Length<finding.Items.Count)notes.Add("Historical evidence lacking the requested product context was withheld.");
+            var useful=relevant.Where(x=>x.Classification is "SUSPECTED_CAUSE" or "CONFIRMED_RESOLUTION" or "FIX_REPORTED" or "ENHANCEMENT_REQUESTED" or "DEVELOPMENT_IN_PROGRESS" or "PROPOSED_WORKAROUND").ToArray();
             if(useful.Length>0) {
                 selected.AddRange(useful);
                 // Same-ticket issue/image context accompanies the fix; unrelated items never cross.
-                selected.AddRange(finding.Items.Where(x=>(x.Classification=="REPORTED_ISSUE" || x.Kind=="STATUS")&&useful.Any(u=>u.SourceRef[..6]==x.SourceRef[..6])).Take(2));
+                selected.AddRange(relevant.Where(x=>(x.Classification=="REPORTED_ISSUE" || x.Kind=="STATUS")&&useful.Any(u=>u.SourceRef[..6]==x.SourceRef[..6])).Take(2));
             }
         }
         if(blocked)notes.Add("Some text was privacy-blocked; conclusions cover only approved evidence.");

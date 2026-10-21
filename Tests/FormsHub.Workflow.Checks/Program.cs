@@ -73,7 +73,7 @@ Check("candidate ranking favors workflow context",PortalSearchPlan.Score("submit
 var many=Enumerable.Range(1,20).SelectMany(t=>Enumerable.Range(1,4).Select(i=>new EvidencePipeline.TextItem($"SRC-{t:00}-{i:00}","COMMENT","Resolved by applying form mapping. Tester confirmed export works."))).ToArray();
 var large=await bridge.ReviewAsync("How was export resolved?",cid,rid,20,many,[],CancellationToken.None);
 Check("eighty evidence items are reviewed in bounded batches",large["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
-var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.6.0","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
+var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.6.1","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
 Check("structured image error accepted for subsequent PII review",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is not null);
 visual["payload"]!["uncertainty"]="HIGH";
 Check("uncertain image transcription is withheld",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is null);
@@ -146,6 +146,30 @@ using(var pulseStream=new MemoryStream())using(var pulseStop=new CancellationTok
  Check("portal heartbeat emits a complete bounded frame",frame.Length==length+4 && message["type"]!.GetValue<string>()=="PROGRESS");
  Check("portal heartbeat stops before final response write",pulse.IsCompleted);
 }
+// Regression fixtures use invented identities and product wording, never customer records.
+var submissionQueries=PortalSearchPlan.Build("Customers report something went wrong please contact system administrator on application submission.");
+Check("submission query reaches inflected comment wording",submissionQueries.Any(q=>"customers are having issues submitting application getting error message".Contains(q)));
+Check("submission ranking recognizes inflected title",PortalSearchPlan.Score("Cannot submit application", "Submission error")>PortalSearchPlan.Score("Cannot submit application", "Generic system error"));
+Check("single-word fallback survives six-query budget",submissionQueries.Any(q=>!q.Contains(' ')));
+Check("risk score rejects unrelated deployed internal-field history",!EvidenceRelevance.ContextCompatible("Risk Score calculation fails", "Internal fields work in staging. Deployed. No Services Available."));
+Check("upload workaround retains matching context",EvidenceRelevance.ContextCompatible("File upload prevents submission", "Remove the uploaded files and upload them again, then verify whether the issue persists."));
+var original="Hello Alex Example. Remove the uploaded files and upload them again, then verify whether the issue persists. This may help if the upload was corrupted. The fix is not confirmed.";
+var redacted=SpanRedaction.Apply(original,[("Alex Example","[PERSON]")]);
+Check("span redaction preserves conditional workaround",redacted.Contains("This may help if the upload was corrupted. The fix is not confirmed."));
+Check("constructed redaction passes unchanged fidelity gate",OutputChecks.RedactionFidelity(original,redacted));
+Check("repeated identity occurrences are all removed",SpanRedaction.Apply("Alex Example told Alex Example",[("Alex Example","[PERSON]")])=="[PERSON] told [PERSON]");
+Rejects("invented redaction quote rejected",()=>SpanRedaction.Apply(original,[("Not in source","[PERSON]")]));
+Rejects("overlapping redactions rejected",()=>SpanRedaction.Apply(original,[("Alex Example","[PERSON]"),("Example","[PERSON]")]));
+Rejects("unapproved placeholder rejected",()=>SpanRedaction.Apply(original,[("Alex Example","[MADE_UP]")]));
+var spanRequest=new Envelope<PiiReviewRequestPayload>("1.2","PII_REVIEW_REQUEST",cid,rid,"PortalEvidencePipeline","0.6.1","PiiReview",new([new("SRC-01-01","COMMENT",original)]));
+var spanJson=new JsonObject{["schema_version"]="1.0",["message_type"]="PII_SPAN_RESULT",["case_id"]=cid,["request_id"]=rid,["sender"]="PiiReview",["sender_version"]="0.6.1",["recipient"]="PortalEvidencePipeline",["payload"]=new JsonObject{["items"]=new JsonArray(new JsonObject{["source_ref"]="SRC-01-01",["decision"]="APPROVE",["uncertainty"]="LOW",["residual_concerns"]=new JsonArray(),["redaction_categories"]=new JsonArray("PERSON_NAME"),["redactions"]=new JsonArray(new JsonObject{["quote"]="Alex Example",["placeholder"]="[PERSON]"})})}};
+var canonical=SpanRedaction.ConvertResult(spanJson.ToJsonString(),spanRequest);
+Check("span contract converts to standard review envelope",canonical is not null && JsonNode.Parse(canonical)!["payload"]!["items"]![0]!["sanitized_text"]!.GetValue<string>()==redacted);
+spanJson["request_id"]="OTHER-REQUEST";
+Check("span contract rejects wrong correlation",SpanRedaction.ConvertResult(spanJson.ToJsonString(),spanRequest) is null);
+var concurrencyPii=new ConcurrencyPii(safePii);
+await new PortalEvidenceBridge(concurrencyPii,new CheckerStub(false)).ReviewAsync("Export fails",cid,rid,9,Enumerable.Range(1,9).Select(i=>new EvidencePipeline.TextItem($"SRC-{i:00}-01","COMMENT","Resolved export issue; tester confirmed export works.")).ToArray(),[],CancellationToken.None);
+Check("private review concurrency is bounded to two",concurrencyPii.Peak==2);
 Console.WriteLine($"{failed} failed");return failed==0?0:1;
 
 sealed class ReviewStub(bool block,bool duplicate):IPiiReviewModel
@@ -176,4 +200,12 @@ sealed class ThreadChecker:ITicketCheckModel {
 
 sealed class CauseStub:ITicketCheckModel {
  public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct)=>Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",r.CaseId,r.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(r.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,"SUSPECTED_CAUSE",x.Text,"UNKNOWN")).ToArray(),"Historical cause only","HIGH",false))),""));
+}
+
+sealed class ConcurrencyPii(IPiiReviewModel inner):IPiiReviewModel {
+ private int active;public int Peak;
+ public async Task<(string? Json,string Error)> ReviewAsync(Envelope<PiiReviewRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct) {
+  int now=Interlocked.Increment(ref active);lock(this)Peak=Math.Max(Peak,now);
+  try {await Task.Delay(40,ct);return await inner.ReviewAsync(r,g,ct);}finally{Interlocked.Decrement(ref active);}
+ }
 }
