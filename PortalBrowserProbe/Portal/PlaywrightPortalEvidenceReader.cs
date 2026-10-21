@@ -235,14 +235,17 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
 
             // Description: only if a selector verifies on this page; otherwise reported, comments continue.
             var desc = await TryCaptureDescriptionAsync();
-            if (desc is not null) { descriptionVerifiedAny = true; items.Add(new($"SRC-{ticketIndex:00}-D", "DESCRIPTION", desc)); }
+            if (desc is not null) descriptionVerifiedAny = true;
 
             RawTicketCapture cap;
             try { await WaitCommentsConsistentAsync(ct); cap = await TicketPageExtractor.CaptureAsync(Page); }
             catch (Exception) { limits.Add($"Ticket #{ticketIndex}: comment capture failed; skipped."); continue; }
 
-            if (!EvidenceBuilder.Build(cap).CommentCountConsistent)
-                limits.Add($"Ticket #{ticketIndex}: rendered comment count did not match header (incomplete retrieval).");
+            if (!EvidenceBuilder.Build(cap).CommentCountConsistent) {
+                limits.Add($"Ticket #{ticketIndex}: incomplete comment retrieval; the entire ticket was excluded.");
+                continue;
+            }
+            if(desc is not null)items.Add(new($"SRC-{ticketIndex:00}-D", "DESCRIPTION", desc));
             for (var i = 0; i < cap.CommentHtml.Count; i++)
                 items.Add(new($"SRC-{ticketIndex:00}-{i + 1:00}", "COMMENT", cap.CommentHtml[i]));
         }
@@ -317,7 +320,8 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
                 if (insideComment) continue;
                 var text = (await loc.InnerTextAsync()).Trim();
                 if (text.Length == 0) continue;
-                return await loc.EvaluateAsync<string>("el => el.innerHTML");
+                var tag=await loc.EvaluateAsync<string>("el => el.tagName.toLowerCase()");
+                return tag is "textarea" or "input" ? await loc.InputValueAsync() : await loc.EvaluateAsync<string>("el => el.innerHTML");
             }
             catch (Exception) { /* try next candidate */ }
         }

@@ -42,7 +42,11 @@ public static class ContractValidatorV11
         {
             if (i.ValueKind != JsonValueKind.Object) continue;
             var r = Str(i, "source_ref");
-            if (r is null || !SourceRef.IsMatch(r) || !requestedRefs.Contains(r) || byRef.ContainsKey(r)) continue;
+            if (r is null || !SourceRef.IsMatch(r) || !requestedRefs.Contains(r)) continue;
+            if(byRef.ContainsKey(r)) {
+                byRef[r]=new PiiReviewDecision(r,"BLOCK","",["OTHER"],"HIGH",["DUPLICATE_REVIEW_ITEM"]);
+                continue;
+            }
 
             var d = Str(i, "decision"); var t = Str(i, "sanitized_text"); var u = Str(i, "uncertainty");
             var rawCats = StrArray(i, "redaction_categories") ?? new List<string>();
@@ -87,19 +91,23 @@ public static class ContractValidatorV11
         if (finding.Length > V11.MaxFindingChars || !Enums.Confidence.Contains(conf)) return (null, "payload-field-invalid");
 
         var list = new List<CheckClassification>();
+        var seenRefs=new HashSet<string>(StringComparer.Ordinal);
         foreach (var i in items.EnumerateArray())
         {
             if (!OnlyProps(i, "source_ref", "classification", "evidence_quote", "applies_to")) return (null, "item-unexpected-property");
             var r = Str(i, "source_ref"); var c = Str(i, "classification"); var q = Str(i, "evidence_quote"); var a = Str(i, "applies_to");
             if (r is null || c is null || q is null || a is null) return (null, "item-field-missing");
+            if(!seenRefs.Add(r)) return (null,"duplicate-checker-source");
             if (!approvedTextByRef.TryGetValue(r, out var approved)) return (null, "item-source-ref-not-approved");
             if (!Enums.Classifications.Contains(c)) return (null, "item-enum-invalid");
             if (q.Length == 0 || q.Length > V11.MaxQuoteChars) return (null, "quote-length-invalid");
             // Exact-quote rule: the quote must appear verbatim (ordinal) in the approved text it cites.
             if (!approved.Contains(q, StringComparison.Ordinal)) return (null, "quote-not-in-approved-text");
             if (a.Length > 100) return (null, "applies-to-too-long");
+            if(a!="UNKNOWN"&&!approved.Contains(a,StringComparison.Ordinal))return (null,"applies-to-not-in-evidence");
             list.Add(new CheckClassification(r, c, q, a));
         }
+        if(seenRefs.Count!=approvedTextByRef.Count)return (null,"checker-source-omitted");
         return (Wrap(expect, new TicketCheckResultPayload(list, finding, conf, false), json), "");
     }
 

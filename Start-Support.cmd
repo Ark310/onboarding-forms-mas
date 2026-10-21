@@ -1,4 +1,5 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-dotnet run --project "Coordinator\FormsHub.Coordinator.csproj" --configuration Release --no-build
+dotnet "Coordinator\bin\Release\net10.0\FormsHub.Coordinator.dll" --portal live %*
 pause

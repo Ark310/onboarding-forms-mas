@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private internal ticket finding \u2014 external release prohibited",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "message_type",
+    "case_id",
+    "request_id",
+    "sender",
+    "sender_version",
+    "recipient",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.1"
+    },
+    "message_type": {
+      "type": "string",
+      "const": "TICKET_FINDING"
+    },
+    "case_id": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "sender": {
+      "type": "string",
+      "const": "TicketChecker"
+    },
+    "sender_version": {
+      "type": "string",
+      "const": "0.5"
+    },
+    "recipient": {
+      "type": "string",
+      "const": "CustomerSupport"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "audience",
+        "status",
+        "customer_releasable",
+        "external_visibility",
+        "cross_customer_reuse",
+        "evidence",
+        "limitations"
+      ],
+      "properties": {
+        "mode": {
+          "const": "LIVE"
+        },
+        "audience": {
+          "const": "INTERNAL_POC"
+        },
+        "status": {
+          "enum": [
+            "INTERNAL_FINDING_AVAILABLE",
+            "RELATED_NO_CONFIRMED_RESOLUTION",
+            "NO_RELEVANT_MATCH",
+            "RETRIEVAL_FAILURE",
+            "PRIVACY_BLOCKED",
+            "NOT_SHAREABLE"
+          ]
+        },
+        "customer_releasable": {
+          "const": false
+        },
+        "external_visibility": {
+          "const": "UNKNOWN"
+        },
+        "cross_customer_reuse": {
+          "const": "NOT_REVIEWED"
+        },
+        "evidence": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source_ref",
+              "text"
+            ],
+            "properties": {
+              "source_ref": {
+                "type": "string",
+                "pattern": "^SRC-[0-9]{2}-(D|[0-9]{2})$"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            }
+          }
+        },
+        "limitations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "INTERNAL_FINDING_AVAILABLE"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "evidence": {
+                "minItems": 1
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "evidence": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

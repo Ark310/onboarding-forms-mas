@@ -42,6 +42,12 @@ public static class RequestPolicy
         Allow("GET",  "/api/advancedsearch/form-data",     "OBSERVED"),
         Allow("POST", "/api/advancedsearch/search",        "OBSERVED"),
 
+        // Ordinary reference lookups observed during earlier portal discovery. Allowed read
+        // dependencies, not an arbitrary-GET wildcard; no mutation endpoints are added.
+        Allow("GET", "/api/StatusManagement/statuses", "OBSERVED"),
+        Allow("GET", "/api/StatusGroup", "OBSERVED"),
+        Allow("GET", "/api/Priorities", "OBSERVED"),
+
         // Ticket page: ticket record and its comments only.
         Allow("GET",  @"/api/dynamictickets/\d+",          "OBSERVED"),
         Allow("GET",  @"/api/BugPosts/bug/\d+",            "OBSERVED"),

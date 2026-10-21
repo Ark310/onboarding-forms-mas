@@ -67,95 +67,67 @@ public sealed class PrivateCodexRunner
     /// <summary>Runs `codex login status` against the configured home. Returns (loggedIn, statusCategory).</summary>
     public async Task<(bool LoggedIn, string Status)> DoctorAsync(CancellationToken ct)
     {
-        try
-        {
-            Directory.CreateDirectory(_opts.CodexHome);
-            var psi = BaseStartInfo();
-            psi.ArgumentList.Add(_opts.CodexJsPath);
-            psi.ArgumentList.Add("login");
-            psi.ArgumentList.Add("status");
-            psi.Environment["CODEX_HOME"] = _opts.CodexHome;
-            using var proc = Process.Start(psi)!;
-            var stdout = await proc.StandardOutput.ReadToEndAsync(ct);
-            var stderr = await proc.StandardError.ReadToEndAsync(ct);
-            await proc.WaitForExitAsync(ct);
-            return ((stdout + stderr).Contains("Logged in using ChatGPT", StringComparison.OrdinalIgnoreCase), "checked");
-        }
-        catch (Exception ex) { return (false, ex.GetType().Name); }
+        try {
+            var home=Directory.CreateDirectory(_opts.CodexHome);
+            if(!_opts.IsSharedHome&&!TryRestrictToCurrentUser(home))return(false,"private-home-acl-failed");
+            var psi=BaseStartInfo();psi.ArgumentList.Add(_opts.CodexJsPath);
+            psi.ArgumentList.Add("login");psi.ArgumentList.Add("status");
+            psi.Environment["CODEX_HOME"]=_opts.CodexHome;
+            using var proc=Process.Start(psi)!;
+            var stdout=proc.StandardOutput.ReadToEndAsync();var stderr=proc.StandardError.ReadToEndAsync();
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            try{await proc.WaitForExitAsync(timeout.Token);}catch(OperationCanceledException){TryKill(proc);return(false,"login-check-timeout");}
+            return(proc.ExitCode==0&&((await stdout)+(await stderr)).Contains("Logged in using ChatGPT",StringComparison.OrdinalIgnoreCase),"checked");
+        }catch(Exception ex){return(false,ex.GetType().Name);}
     }
 
-    /// <param name="gate">Policy decision for the KIND of text being sent. Live portal text is refused.</param>
-    public async Task<RunOutcome> RunAsync(string prompt, string outputSchemaJson, ModelPolicyGate.Status gate, CancellationToken ct)
+    /// <summary>Prompt/output stays out of ordinary logs. Every exit path stops the owned process
+    /// before cleanup; cleanup failure is returned rather than lost in a finally-after-return.</summary>
+    public async Task<RunOutcome> RunAsync(string prompt,string outputSchemaJson,ModelPolicyGate.Status gate,CancellationToken ct)
     {
-        if (!gate.LiveTextAllowed) return new(false, "policy-blocked", null, null);
-
-        string root;
-        try
-        {
-            root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FormsHubProbe", "private", Guid.NewGuid().ToString("N"));
-            var dir = Directory.CreateDirectory(root);
-            if (!TryRestrictToCurrentUser(dir)) { TryDeleteDir(root, out _); return new(false, "acl-restrict-failed", null, null); } // FAIL CLOSED
+        if(!gate.LiveTextAllowed)return new(false,"policy-blocked",null,null);
+        string? root=null;Process? proc=null;RunOutcome outcome=new(false,"not-started",null,null);
+        string? cleanupWarning=null;
+        try {
+            var home=Directory.CreateDirectory(_opts.CodexHome);
+            if(!_opts.IsSharedHome&&!TryRestrictToCurrentUser(home))return new(false,"private-home-acl-failed",null,null);
+            root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FormsHubProbe","private",Guid.NewGuid().ToString("N"));
+            if(!TryRestrictToCurrentUser(Directory.CreateDirectory(root)))throw new IOException("scratch-acl-failed");
+            var schemaPath=Path.Combine(root,"schema.json");var outPath=Path.Combine(root,"out.json");
+            await File.WriteAllTextAsync(schemaPath,outputSchemaJson,ct);
+            var psi=BaseStartInfo();psi.WorkingDirectory=root;
+            foreach(var a in new[]{_opts.CodexJsPath,"--ask-for-approval","never","exec","--ignore-user-config",
+                "--skip-git-repo-check","--sandbox","read-only","--ephemeral","--json","--model",_opts.Model,
+                "-c","forced_login_method=\"chatgpt\"","-c","model_reasoning_effort=\"medium\"",
+                "-c","features.shell_tool=false","-c","features.apps=false","-c","web_search=\"disabled\"",
+                "--output-schema",schemaPath,"--output-last-message",outPath,"-"})psi.ArgumentList.Add(a);
+            psi.Environment["CODEX_HOME"]=_opts.CodexHome;
+            proc=new Process{StartInfo=psi};
+            proc.OutputDataReceived+=(_,_)=>{};proc.ErrorDataReceived+=(_,_)=>{};
+            if(!proc.Start())throw new IOException("process-start-failed");
+            proc.BeginOutputReadLine();proc.BeginErrorReadLine();
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromSeconds(_opts.TimeoutSeconds));
+            try {
+                await proc.StandardInput.WriteAsync(prompt.AsMemory(),timeout.Token);proc.StandardInput.Close();
+                await proc.WaitForExitAsync(timeout.Token);
+                if(proc.ExitCode!=0)outcome=new(false,"nonzero-exit",null,null);
+                else if(!File.Exists(outPath))outcome=new(false,"no-output-file",null,null);
+                else if(new FileInfo(outPath).Length is 0 or >200_000)outcome=new(false,"output-size",null,null);
+                else {var bytes=await File.ReadAllBytesAsync(outPath,ct);TryShred(outPath,bytes.Length);outcome=new(true,"",Encoding.UTF8.GetString(bytes),null);}
+            }catch(OperationCanceledException){TryKill(proc);outcome=new(false,"timeout-or-cancelled",null,null);}
+        }catch(Exception ex){outcome=new(false,ex.GetType().Name,null,null);}
+        finally {
+            if(proc is not null){try{if(!proc.HasExited){TryKill(proc);await proc.WaitForExitAsync();}}catch{}proc.Dispose();}
+            if(root is not null&&!TryDeleteDir(root,out var warn))cleanupWarning=warn;
         }
-        catch (Exception ex) { return new(false, "scratch-create-failed:" + ex.GetType().Name, null, null); }
-
-        var schemaPath = Path.Combine(root, "schema.json");
-        var outPath = Path.Combine(root, "out.json");
-        string? cleanupWarning = null;
-
-        try
-        {
-            Directory.CreateDirectory(_opts.CodexHome);
-            await File.WriteAllTextAsync(schemaPath, outputSchemaJson, ct);
-
-            var psi = BaseStartInfo();
-            psi.WorkingDirectory = root;
-            foreach (var a in new[]
-            {
-                _opts.CodexJsPath, "--ask-for-approval", "never", "exec", "--ignore-user-config",
-                "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral", "--json", "--model", _opts.Model,
-                "-c", "forced_login_method=\"chatgpt\"", "-c", "model_reasoning_effort=\"medium\"",
-                "-c", "features.shell_tool=false", "-c", "features.apps=false", "-c", "web_search=\"disabled\"",
-                "--output-schema", schemaPath, "--output-last-message", outPath, "-"
-            }) psi.ArgumentList.Add(a);
-
-            psi.Environment["CODEX_HOME"] = _opts.CodexHome; // persistent login home, NOT the scratch dir
-            foreach (var v in new[] { "OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL", "CONTROL_PLANE_API_KEY", "ReadMe__ApiKey" })
-                psi.Environment.Remove(v);
-
-            using var proc = new Process { StartInfo = psi };
-            proc.OutputDataReceived += (_, _) => { };   // stdout consumed to memory and discarded
-            proc.ErrorDataReceived += (_, _) => { };
-            if (!proc.Start()) return new(false, "process-start-failed", null, null);
-            proc.BeginOutputReadLine();
-            proc.BeginErrorReadLine();
-
-            await proc.StandardInput.WriteAsync(prompt.AsMemory(), ct);
-            proc.StandardInput.Close();
-
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(_opts.TimeoutSeconds));
-            try { await proc.WaitForExitAsync(timeout.Token); }
-            catch (OperationCanceledException) { TryKill(proc); return new(false, "timeout", null, null); }
-
-            if (proc.ExitCode != 0) return new(false, "nonzero-exit", null, null);
-            if (!File.Exists(outPath)) return new(false, "no-output-file", null, null);
-
-            var bytes = await File.ReadAllBytesAsync(outPath, ct);
-            if (bytes.Length == 0 || bytes.Length > 200_000) return new(false, "output-size", null, null);
-            TryShred(outPath, bytes.Length);
-            return new(true, "", Encoding.UTF8.GetString(bytes), null);
-        }
-        catch (Exception ex)
-        {
-            return new(false, ex.GetType().Name, null, cleanupWarning);
-        }
-        finally
-        {
-            if (!TryDeleteDir(root, out var warn)) cleanupWarning = warn;
-        }
+        return outcome with {CleanupWarning=cleanupWarning};
     }
 
-    private ProcessStartInfo BaseStartInfo() => new()
+    private ProcessStartInfo BaseStartInfo() => CreateStartInfo();
+
+    private ProcessStartInfo CreateStartInfo()
+    {
+        var psi = new ProcessStartInfo()
     {
         FileName = _opts.NodePath,
         UseShellExecute = false,
@@ -165,12 +137,17 @@ public sealed class PrivateCodexRunner
         StandardOutputEncoding = Encoding.UTF8,
         StandardErrorEncoding = Encoding.UTF8,
         CreateNoWindow = true
-    };
+        };
+        foreach(var v in new[]{"OPENAI_API_KEY","CODEX_API_KEY","OPENAI_BASE_URL","CONTROL_PLANE_API_KEY","ReadMe__ApiKey"})psi.Environment.Remove(v);
+        return psi;
+    }
 
     /// <summary>Restricts a directory to the current user. Returns false if the restriction cannot be applied.</summary>
     private static bool TryRestrictToCurrentUser(DirectoryInfo dir)
     {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return true; // POSIX perms handled by umask
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
+            try {File.SetUnixFileMode(dir.FullName,UnixFileMode.UserRead|UnixFileMode.UserWrite|UnixFileMode.UserExecute);return true;}catch{return false;}
+        }
         try
         {
             var sec = new DirectorySecurity();

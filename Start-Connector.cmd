@@ -1,4 +1,6 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-dotnet run --project "Connector\src\FormsHub.KbConnector.Web\FormsHub.KbConnector.Web.csproj" --configuration Release --no-build --launch-profile FormsHub.KbConnector.Web
+set "ASPNETCORE_ENVIRONMENT=Development"
+dotnet "Connector\src\FormsHub.KbConnector.Web\bin\Release\net10.0\FormsHub.KbConnector.Web.dll" --urls http://127.0.0.1:5080
 pause

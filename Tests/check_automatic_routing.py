@@ -38,6 +38,10 @@ if(schema.includes('CustomerSupport')){
  result=JSON.parse(fs.readFileSync(process.env.AML_TEST_ROOT+'/Tests/KB_RESPONSE.synthetic.json','utf8'));
  result.case_id=req.case_id;result.request_id=process.env.AML_TEST_MODE==='mismatch'?'WRONG-ID':req.request_id;
  result.recipient=req.sender;
+ if(process.env.AML_TEST_MODE==='portal-failure'){
+  result.payload.decision='ESCALATION_REQUIRED';result.payload.answer=null;result.payload.sources=[];result.payload.supported_information=[];
+  result.payload.escalation_reason='Synthetic transport test: no documented fix';
+ }
  const marker=process.env.AML_TEST_ROOT+'/recovery-marker';
  const firstRecovery=process.env.AML_TEST_MODE==='recover'&&!fs.existsSync(marker);
  if(firstRecovery)fs.writeFileSync(marker,'synthetic only');
@@ -68,6 +72,13 @@ fs.writeFileSync(output,JSON.stringify(result));console.log(JSON.stringify({type
   assert 'one recovery attempt' in recovered.stdout
   assert len(list((target/'Runs').glob('*/001-kb-response.json.events.jsonl.attempt1')))==2
   print('PASS single no-call failure recovers and preserves first attempt')
-  api=run('api' ,['--doctor']);assert api.returncode!=0 and 'API-key login is not accepted' in api.stderr,api.stdout+api.stderr
+  portal=run('portal-failure');assert portal.returncode==0,portal.stdout+portal.stderr
+  matches=list((target/'Runs').glob('*/001-ticket-finding.json'))
+  assert len(matches)==1,'Coordinator never invoked ticket fallback'
+  finding=json.loads(matches[0].read_text())
+  assert finding['payload']['status']=='RETRIEVAL_FAILURE' and finding['payload']['evidence']==[]
+  assert '[TicketChecker] RETRIEVAL_FAILURE' in portal.stdout
+  print('PASS actual coordinator invokes portal fallback and safely renders retrieval failure')
+  api=run('api'  ,['--doctor']);assert api.returncode!=0 and 'API-key login is not accepted' in api.stderr,api.stdout+api.stderr
   print('PASS API-key login rejected; child processes do not inherit key variables')
 finally: server.shutdown();server.server_close()

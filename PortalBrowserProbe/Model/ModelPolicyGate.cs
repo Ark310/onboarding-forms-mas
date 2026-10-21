@@ -24,6 +24,15 @@ public static class ModelPolicyGate
     /// <summary>Live model processing of real portal text is disabled in this build.</summary>
     public static Status ForLiveText() => new(false, BlockReasonText);
 
+    /// <summary>
+    /// v0.5: the data owner explicitly authorized the bounded private POC on 2026-10-21.
+    /// The integrated coordinator calls this ONLY for --portal live --review-live-pii.
+    /// This is an application setting, not a claim to change any service/organization policy.
+    /// CS release remains prohibited while visibility/reuse are UNKNOWN. The standalone probe's
+    /// original ForLiveText() path stays disabled for backward compatibility.
+    /// </summary>
+    public static Status ForOwnerAuthorizedPrivatePoc() => new(true, "Owner-authorized private POC; customer release remains blocked");
+
     /// <summary>Synthetic fixtures are always permitted through the model stages.</summary>
     public static Status ForSyntheticFixtures() => new(true, "synthetic fixtures");
 }
