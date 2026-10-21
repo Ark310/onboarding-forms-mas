@@ -42,6 +42,7 @@ internal static class Prompts
         "Residual personal names, organization names, addresses or customer-identifying context MAY remain. " +
         "For each item, remove remaining identifying or sensitive details by replacing each removed span with " +
         "one of the approved placeholders, changing nothing else. Preserve all original wording that is not sensitive. " +
+        "Preserve public product/provider names such as FormsHub and Vouched when used as technical product references; redact customer organizations and identifying context. Internal Only is a visibility label, not automatically PII. Preserve non-identifying technical cause, workaround and fix statements. " +
         "Do not add, summarize, translate or rephrase. If you cannot make an item safe, set decision=BLOCK. " +
         "Set uncertainty=HIGH if unsure. List redaction_categories and any residual_concerns. " +
         "Return ONLY JSON matching the provided schema.";

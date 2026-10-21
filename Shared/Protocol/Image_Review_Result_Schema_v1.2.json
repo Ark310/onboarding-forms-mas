@@ -28,7 +28,7 @@
       "const": "PiiReview"
     },
     "sender_version": {
-      "const": "0.5.3"
+      "const": "0.6.0"
     },
     "recipient": {
       "const": "PortalAdapter"

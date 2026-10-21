@@ -1,8 +1,20 @@
-# FormsHub MAS v0.5.3 — local web chat
+# v0.6.0 update notes
+
+Close ALL previous support/web, Portal Activity and ReadMe connector processes with Ctrl+C before switching versions. Close the previous dedicated portal Chrome window. Extract into a separate FormsHub_MAS_v0.6.0 folder and run Run-POC.cmd. Open http://127.0.0.1:5085 on the same machine.
+
+Portal lookups now emit a ten-second elapsed-time heartbeat to the chat. A heartbeat confirms the worker communication task is alive, NOT that the browser search is progressing. Portal Activity contains the actual search stages. The client wait is bounded to 12 minutes (previously 40), and the worker retains a 10-minute cancellation budget. Individual browser operations may finish after cancellation is requested. If the worker is stuck beyond that budget, stop its window with Ctrl+C and restart Start-Portal.cmd; do not launch concurrent workers.
+
+Sanitized suspected-cause evidence is now allowed into the internal CS handoff, without being promoted to a confirmed diagnosis/fix. PII instructions preserve public technical provider names such as Vouched; customer identifiers remain subject to redaction. Review failures now expose content-free reason codes/counts in Portal Activity and finding limitations. Question-level privacy rejection is reported explicitly instead of disappearing.
+
+For the Vouched case, the expected answer ONLY IF retrieved and approved evidence supports it is: a similar historical issue was attributed to Vouched; applicability and resolution for this case are not confirmed. This is not a hardcoded answer. PII review still cannot be bypassed by asking CS to summarize raw comments.
+
+If the live case fails again, share the [Review] diagnostic lines and the sanitized ticket-finding JSON from the new run. Do not share raw comments, keys or browser profiles. Your previous PRIVACY_BLOCKED output alone does not identify which item or check failed.
+
+# FormsHub MAS v0.6.0 — local web chat
 
 ## Start here
 1. In all OLD support, Portal Activity and ReadMe connector windows, press Ctrl+C. Close the old dedicated portal Chrome window. Do not delete your login profile.
-2. Extract this ZIP into Documents\FormsHub MAS. It creates FormsHub_MAS_v0.5.3. Keep older versions separate.
+2. Extract this ZIP into Documents\FormsHub MAS. It creates FormsHub_MAS_v0.6.0. Keep older versions separate.
 3. Double-click Run-POC.cmd. It builds/checks the solution, starts the connector and Portal Activity separately, and starts the web chat.
 4. Open http://127.0.0.1:5085 in Chrome on the SAME machine. If the browser opened before the server, refresh it.
 5. Complete portal login/2FA in the separate portal browser when requested. Wait for Ready in web chat.

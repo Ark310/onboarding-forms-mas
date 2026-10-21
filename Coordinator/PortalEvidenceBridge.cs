@@ -33,10 +33,15 @@ public sealed class PortalEvidenceBridge(IPiiReviewModel pii, ITicketCheckModel 
             var report=await new EvidencePipeline(pii,checker).RunAsync(caseId,requestId,tickets,question,batch,
                 ModelPolicyGate.ForOwnerAuthorizedPrivatePoc(),ct,x=>finding=x);
             blocked|=report.ItemsBlockedLocally+report.ItemsBlockedPostReview>0;
+            foreach(var reason in report.Items.Where(x=>x.Reason!=BlockReason.None).GroupBy(x=>x.Reason)) {
+                var note=$"Review diagnostic: {reason.Key}; items={reason.Count()}.";
+                Console.WriteLine("  [Review] "+note);notes.Add(note);
+            }
+            Console.WriteLine($"  [Review] approved={report.ItemsEligible}, local-blocked={report.ItemsBlockedLocally}, post-review-blocked={report.ItemsBlockedPostReview}.");
             if(finding is null){failed=true;continue;}
             reviewed=true;internalSink?.Invoke(finding);
             if(finding.Confidence=="LOW"){notes.Add("Low-confidence ticket interpretation withheld.");continue;}
-            var useful=finding.Items.Where(x=>x.Classification is "CONFIRMED_RESOLUTION" or "FIX_REPORTED" or "ENHANCEMENT_REQUESTED" or "DEVELOPMENT_IN_PROGRESS" or "PROPOSED_WORKAROUND").ToArray();
+            var useful=finding.Items.Where(x=>x.Classification is "SUSPECTED_CAUSE" or "CONFIRMED_RESOLUTION" or "FIX_REPORTED" or "ENHANCEMENT_REQUESTED" or "DEVELOPMENT_IN_PROGRESS" or "PROPOSED_WORKAROUND").ToArray();
             if(useful.Length>0) {
                 selected.AddRange(useful);
                 // Same-ticket issue/image context accompanies the fix; unrelated items never cross.

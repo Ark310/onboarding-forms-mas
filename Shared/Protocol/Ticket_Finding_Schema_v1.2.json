@@ -34,7 +34,7 @@
     },
     "sender_version": {
       "type": "string",
-      "const": "0.5.3"
+      "const": "0.6.0"
     },
     "recipient": {
       "type": "string",

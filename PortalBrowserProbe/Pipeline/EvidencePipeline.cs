@@ -128,8 +128,14 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
             }
         }
 
-        if (approvedQuestion is null || approved.Count == 0)
+        if (approvedQuestion is null || approved.Count == 0) {
+            if(approvedQuestion is null) {
+                var qDecision=reviewMsg.Payload.Items.FirstOrDefault(x=>x.SourceRef=="SRC-Q");
+                var reason=qDecision is null?BlockReason.ContractInvalid:OutputChecks.ApprovalGate(qDecision,reviewInputByRef["SRC-Q"]);
+                reports.Add(new ItemReport("SRC-Q","QUESTION",ItemOutcome.PrivacyBlocked,reason,null,null,"UNKNOWN"));
+            }
             return Summarize(caseId, ticketsInspected, reports, null, null, gate);
+        }
 
         // ---- Ticket Checker ---------------------------------------------------------------------
         var checkReq = new Envelope<TicketCheckRequestPayload>(V12.SchemaVersion, V12.TicketCheckRequest, caseId, requestId,

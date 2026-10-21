@@ -18,7 +18,7 @@ public static class TicketFinding
         foreach (var e in evidence ?? []) items.Add(new JsonObject { ["source_ref"] = e.SourceRef, ["text"] = e.Text, ["classification"]="OTHER", ["evidence_quote"]=e.Text[..Math.Min(300,e.Text.Length)], ["kind"]="COMMENT" });
         return new JsonObject {
             ["schema_version"]="1.2", ["message_type"]="TICKET_FINDING", ["case_id"]=caseId,
-            ["request_id"]=requestId, ["sender"]="TicketChecker", ["sender_version"]="0.5.3",
+            ["request_id"]=requestId, ["sender"]="TicketChecker", ["sender_version"]="0.6.0",
             ["recipient"]="CustomerSupport", ["payload"]=new JsonObject {
                 ["mode"]="LIVE", ["audience"]="INTERNAL_POC", ["status"]=status,
                 ["customer_releasable"]=false, ["external_visibility"]="UNKNOWN", ["cross_customer_reuse"]="NOT_REVIEWED",
@@ -29,7 +29,7 @@ public static class TicketFinding
     public static void Validate(JsonNode message, string caseId, string requestId)
     {
         if(message is not JsonObject root || root.Count!=8 || new[]{"schema_version","message_type","case_id","request_id","sender","sender_version","recipient","payload"}.Any(k=>!root.ContainsKey(k)))throw new InvalidDataException("Finding envelope shape");
-        if(message["sender_version"]?.GetValue<string>()!="0.5.3")throw new InvalidDataException("Finding producer mismatch");
+        if(message["sender_version"]?.GetValue<string>()!="0.6.0")throw new InvalidDataException("Finding producer mismatch");
         Gate.Correlate(message,"TICKET_FINDING",caseId,requestId,"TicketChecker","CustomerSupport");
         if (message["schema_version"]?.GetValue<string>()!="1.2") throw new InvalidDataException("Ticket finding version mismatch");
         var p=message["payload"]!;

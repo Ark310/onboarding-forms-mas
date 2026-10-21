@@ -73,7 +73,7 @@ Check("candidate ranking favors workflow context",PortalSearchPlan.Score("submit
 var many=Enumerable.Range(1,20).SelectMany(t=>Enumerable.Range(1,4).Select(i=>new EvidencePipeline.TextItem($"SRC-{t:00}-{i:00}","COMMENT","Resolved by applying form mapping. Tester confirmed export works."))).ToArray();
 var large=await bridge.ReviewAsync("How was export resolved?",cid,rid,20,many,[],CancellationToken.None);
 Check("eighty evidence items are reviewed in bounded batches",large["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
-var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.5.3","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
+var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.6.0","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
 Check("structured image error accepted for subsequent PII review",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is not null);
 visual["payload"]!["uncertainty"]="HIGH";
 Check("uncertain image transcription is withheld",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is null);
@@ -133,6 +133,19 @@ try {
  var gateBlocked=await runner.RunAsync("invented input only","{}",ModelPolicyGate.ForLiveText(),CancellationToken.None);
  Check("legacy probe live gate remains disabled",!gateBlocked.Ok&&gateBlocked.ErrorCode=="policy-blocked");
 }finally{Directory.Delete(temp,true);}
+var suspected=await new PortalEvidenceBridge(safePii,new CauseStub()).ReviewAsync("Why did Vouched verification fail?",cid,rid,1,[new("SRC-01-01","COMMENT","The reported issue was attributed to Vouched. A fix has not been confirmed.")],[],CancellationToken.None);
+Check("sanitized historical cause reaches CS",suspected["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
+Check("historical cause is not upgraded to resolution",suspected["payload"]!["evidence"]![0]!["classification"]!.GetValue<string>()=="SUSPECTED_CAUSE");
+Check("historical cause retains no-fix qualification",suspected["payload"]!["evidence"]![0]!["text"]!.GetValue<string>().Contains("not been confirmed"));
+using(var pulseStream=new MemoryStream())using(var pulseStop=new CancellationTokenSource()) {
+ var method=typeof(PortalProcess).GetMethod("PulseAsync",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!;
+ var pulse=(Task)method.Invoke(null,[pulseStream,pulseStop.Token])!;
+ await Task.Delay(10500);pulseStop.Cancel();try{await pulse;}catch(OperationCanceledException){}
+ var frame=pulseStream.ToArray();var length=BitConverter.ToInt32(frame,0);
+ var message=JsonNode.Parse(frame.AsSpan(4,length))!;
+ Check("portal heartbeat emits a complete bounded frame",frame.Length==length+4 && message["type"]!.GetValue<string>()=="PROGRESS");
+ Check("portal heartbeat stops before final response write",pulse.IsCompleted);
+}
 Console.WriteLine($"{failed} failed");return failed==0?0:1;
 
 sealed class ReviewStub(bool block,bool duplicate):IPiiReviewModel
@@ -159,4 +172,8 @@ sealed class EnhancementStub:ITicketCheckModel {
 
 sealed class ThreadChecker:ITicketCheckModel {
  public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct)=>Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",r.CaseId,r.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(r.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,x.Kind=="IMAGE_OBSERVATION"?"REPORTED_ISSUE":"FIX_REPORTED",x.Text,"UNKNOWN")).ToArray(),"Historical report; deployment unconfirmed","HIGH",false))),""));
+}
+
+sealed class CauseStub:ITicketCheckModel {
+ public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct)=>Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",r.CaseId,r.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(r.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,"SUSPECTED_CAUSE",x.Text,"UNKNOWN")).ToArray(),"Historical cause only","HIGH",false))),""));
 }
