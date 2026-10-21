@@ -313,6 +313,17 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
                 limits.Add($"Ticket #{ticketIndex}: incomplete comment retrieval; the entire ticket was excluded.");
                 continue;
             }
+            // Read rendered current field values only. Never click editable dropdowns or infer labels from IDs.
+            var metadata=new List<string>();
+            foreach(var field in new[]{("bg_status","Current status"),("bg_category","Category")}) {
+                var control=Page.Locator("app-dynamic-ticket-edit [id='header_"+field.Item1+"']");
+                if(await control.CountAsync()==1) {
+                    var value=await control.EvaluateAsync<string>("e=>e.tagName==='SELECT' ? (e.selectedOptions[0]?.textContent||'') : e.tagName==='INPUT' ? e.value : e.innerText");
+                    if(!string.IsNullOrWhiteSpace(value)&&value.Length<300)metadata.Add(field.Item2+": "+value.Trim());
+                }
+            }
+            if(metadata.Count>0)items.Add(new($"SRC-{ticketIndex:00}-S","STATUS",string.Join("\n",metadata)));
+            else limits.Add($"Ticket #{ticketIndex}: current category/status labels were not available; do not infer progress.");
             var title=Page.Locator("app-dynamic-ticket-edit input[formcontrolname='bg_short_desc']");
             if(await title.CountAsync()==1)items.Add(new($"SRC-{ticketIndex:00}-T","TITLE",await title.InputValueAsync()));
             if(maxImages>0) {

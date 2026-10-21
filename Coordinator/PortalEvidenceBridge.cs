@@ -40,7 +40,7 @@ public sealed class PortalEvidenceBridge(IPiiReviewModel pii, ITicketCheckModel 
             if(useful.Length>0) {
                 selected.AddRange(useful);
                 // Same-ticket issue/image context accompanies the fix; unrelated items never cross.
-                selected.AddRange(finding.Items.Where(x=>x.Classification=="REPORTED_ISSUE"&&useful.Any(u=>u.SourceRef[..6]==x.SourceRef[..6])).Take(2));
+                selected.AddRange(finding.Items.Where(x=>(x.Classification=="REPORTED_ISSUE" || x.Kind=="STATUS")&&useful.Any(u=>u.SourceRef[..6]==x.SourceRef[..6])).Take(2));
             }
         }
         if(blocked)notes.Add("Some text was privacy-blocked; conclusions cover only approved evidence.");

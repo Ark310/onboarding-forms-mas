@@ -3,12 +3,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FormsHub.Coordinator;
 
+return args.Contains("--web") ? await LocalWeb.RunAsync(args) : await SupportApplication.RunAsync(args);
+
+public static class SupportApplication {
+public static async Task<int> RunAsync(string[] args) {
 // Locate the extracted package even when launched through Visual Studio or from another directory.
 string FindRoot() {
     foreach(var origin in new[]{Directory.GetCurrentDirectory(),AppContext.BaseDirectory})
         for(var dir=new DirectoryInfo(origin);dir is not null;dir=dir.Parent)
             if(File.Exists(Path.Combine(dir.FullName,"settings.json")) && Directory.Exists(Path.Combine(dir.FullName,"Shared"))) return dir.FullName;
-    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5.2 folder.");
+    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5.3 folder.");
 }
 try {
     string root=FindRoot();
@@ -52,6 +56,11 @@ try {
         if(text is null || text.Trim()=="/exit") break;
         if(text.Trim()=="/new") {NewCase();continue;}
         if(string.IsNullOrWhiteSpace(text)) continue;
+        if(text.Trim()=="/help") {Console.WriteLine("Commands: /new starts a case; /help shows commands; /exit ends this chat. Paste or choose images in the web composer.");continue;}
+        if(text.StartsWith("/image-envelope ")) {
+            text=await UserImages.ReviewEnvelopeAsync(text[16..],settings,caseId);
+            if(text is null){Console.WriteLine("Screenshot review was blocked or unavailable. No image details were sent to Customer Support. Try a cropped product-only screenshot.");continue;}
+        }
         if(text.Length>4000 || history.ToJsonString().Length+text.Length>24000 || turn>=12) {Console.WriteLine("Case/input size limit reached. Use a shorter message or /new. No model call made.");continue;}
         turn++;string requestId=caseId+"-KB-"+turn.ToString("D3");
         history.Add(new JsonObject{{"role","user"},{"text",text}});
@@ -107,3 +116,6 @@ try {
     Console.Error.WriteLine("STOPPED: "+ex.Message+"\nNo ticket was submitted. Correct the setup/error before starting another run.");return 1;
 }
 static JsonNode ParseHandoff(JsonNode cs) => JsonNode.Parse(cs["handoff_json"]?.GetValue<string>() ?? throw new InvalidDataException("Missing handoff JSON")) ?? throw new InvalidDataException("Null handoff");
+
+}
+}

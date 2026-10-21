@@ -6,15 +6,15 @@ namespace FormsHub.Coordinator;
 /// <summary>Same-user local pipe, JSON only. Portal process owns browser and private models.</summary>
 public sealed class PortalProcess : IAsyncDisposable
 {
-    private const string Pipe="FormsHubMAS-Portal-052";
+    private const string Pipe="FormsHubMAS-Portal-053";
     public async Task StartAsync(CancellationToken ct) {
         Console.WriteLine("Connecting to Portal Activity window; complete login there if prompted...");
-        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.2",["type"]="HEALTH"},ct);
+        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.3",["type"]="HEALTH"},ct);
         if(r["status"]?.GetValue<string>()!="READY")throw new InvalidOperationException("Portal worker is not ready.");
     }
     public async Task<JsonNode> LookupAsync(JsonNode kb,string caseId,string requestId,CancellationToken ct) {
         Console.WriteLine("  Checking historical support records...");
-        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.2",["type"]="LOOKUP",["case_id"]=caseId,["request_id"]=requestId,["question"]=kb["payload"]!["normalized_question"]!.DeepClone()},ct);
+        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.3",["type"]="LOOKUP",["case_id"]=caseId,["request_id"]=requestId,["question"]=kb["payload"]!["normalized_question"]!.DeepClone()},ct);
         TicketFinding.Validate(r,caseId,requestId);return r;
     }
     private static async Task<JsonNode> ExchangeAsync(JsonNode request,CancellationToken ct) {
@@ -24,8 +24,14 @@ public sealed class PortalProcess : IAsyncDisposable
         await WriteAsync(pipe,request,timeout.Token);return await ReadAsync(pipe,timeout.Token);
     }
     public static async Task<int> RunWorkerAsync(Settings settings,CancellationToken ct) {
-        Console.Title="FormsHub v0.5.2 - Portal Activity";
+        Console.Title="FormsHub v0.5.3 - Portal Activity";
         // Bind first: a second worker cannot open the same browser profile.
+        var lockFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FormsHubMAS");
+        Directory.CreateDirectory(lockFolder);
+        FileStream ownership;
+        try {ownership=new FileStream(Path.Combine(lockFolder,"portal-053.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+        catch(IOException){Console.WriteLine("Portal worker already running. Reuse its existing Portal Activity window.");return 0;}
+        using var ownerHandle=ownership;
         using var server=new NamedPipeServerStream(Pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
         await using var portal=new PortalFallback(settings);await portal.StartAsync(ct);
         Console.WriteLine("Portal worker READY. Leave this window open. Ctrl+C stops it.");
@@ -33,7 +39,7 @@ public sealed class PortalProcess : IAsyncDisposable
             await server.WaitForConnectionAsync(ct);
             try {
                 var r=await ReadAsync(server,ct);JsonNode response;
-                if(r["version"]?.GetValue<string>()!="0.5.2")throw new InvalidDataException();
+                if(r["version"]?.GetValue<string>()!="0.5.3")throw new InvalidDataException();
                 if(r["type"]?.GetValue<string>()=="HEALTH"&&r.AsObject().Count==2)response=new JsonObject{["status"]="READY"};
                 else {
                     if(r["type"]?.GetValue<string>()!="LOOKUP"||r.AsObject().Count!=5)throw new InvalidDataException();

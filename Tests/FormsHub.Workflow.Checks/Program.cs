@@ -6,6 +6,13 @@ using PortalBrowserProbe.Model;
 using PortalBrowserProbe.Pipeline;
 int failed=0;
 void Check(string name, bool result) {Console.WriteLine((result?"PASS ":"FAIL ")+name);if(!result)failed++;}
+Check("tracking phrase is included before query cap",PortalSearchPlan.Build("Can we track ID verification links sent to customers?").Contains("tracking"));
+Check("ID links title phrase is included",PortalSearchPlan.Build("Can we track ID verification links?").Contains("id links"));
+Check("image rejects arbitrary bytes",!UserImages.ValidPng(new byte[100]));
+var pngHeader=new byte[24];new byte[]{137,80,78,71,13,10,26,10}.CopyTo(pngHeader,0);pngHeader[19]=10;pngHeader[23]=10;
+Check("image accepts bounded PNG header",UserImages.ValidPng(pngHeader));
+pngHeader[16]=127;
+Check("image rejects excessive dimensions",!UserImages.ValidPng(pngHeader));
 JsonNode Kb(string decision)=>new JsonObject{{"payload",new JsonObject{{"decision",decision}}}};
 Check("KB unsupported answer routes to ticket lookup",PortalRouting.ShouldLookup(Kb("ESCALATION_REQUIRED"),true));
 Check("KB retrieval failure can still consult tickets",PortalRouting.ShouldLookup(Kb("RETRIEVAL_FAILURE"),true));
@@ -66,7 +73,7 @@ Check("candidate ranking favors workflow context",PortalSearchPlan.Score("submit
 var many=Enumerable.Range(1,20).SelectMany(t=>Enumerable.Range(1,4).Select(i=>new EvidencePipeline.TextItem($"SRC-{t:00}-{i:00}","COMMENT","Resolved by applying form mapping. Tester confirmed export works."))).ToArray();
 var large=await bridge.ReviewAsync("How was export resolved?",cid,rid,20,many,[],CancellationToken.None);
 Check("eighty evidence items are reviewed in bounded batches",large["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
-var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.5.2","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
+var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.5.3","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
 Check("structured image error accepted for subsequent PII review",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is not null);
 visual["payload"]!["uncertainty"]="HIGH";
 Check("uncertain image transcription is withheld",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is null);

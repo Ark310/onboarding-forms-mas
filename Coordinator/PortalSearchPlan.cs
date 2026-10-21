@@ -10,7 +10,7 @@ public static class PortalSearchPlan
         var q=question.ToLowerInvariant();var result=new List<string>();
         void Add(string p){if(!string.IsNullOrWhiteSpace(p)&&!result.Contains(p))result.Add(p);}
         if(q.Contains("verification")||q.Contains("vouched")) {
-            Add("id verification");Add("verification links");Add("vouched");
+            Add("verification links");Add("tracking");Add("id links");Add("id verification");Add("vouched");
             if(q.Contains("track")||q.Contains("sent")||q.Contains("opened")){Add("track");Add("links");}
         }
         if(q.Contains("workflow")||q.Contains("submitted form")) {Add("workflow");Add("submitted forms");}
