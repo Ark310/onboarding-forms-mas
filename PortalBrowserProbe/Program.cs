@@ -1,6 +1,6 @@
 using System.Text.Json;
 using PortalBrowserProbe.Contracts;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Demo;
 using PortalBrowserProbe.Model;
 using PortalBrowserProbe.Pipeline;
 using PortalBrowserProbe.Portal;
@@ -29,8 +29,23 @@ switch (mode)
 {
     case "selftest":
         return await SelfTestRunner.RunAsync(args.Contains("--with-browser"), outputDir);
+    case "model-login":
+        Console.WriteLine("One-time private Codex login. Run this exact command in your shell:\n");
+        Console.WriteLine("  " + PrivateCodexRunner.LoginCommand());
+        Console.WriteLine("\nThis logs a PRIVATE Codex home used only by this probe. It does not touch the shared login.");
+        return 0;
+    case "doctor":
+        return await RunDoctorAsync(Runner(args));
     case "retention-test":
-        return await RetentionMarkerTest.RunAsync();
+        return await RetentionMarkerTest.RunAsync(Runner(args));
+    case "realmodeltest":
+        return await DemoOrchestrator.RealModelSmokeAsync(Runner(args));
+    case "demo":
+        {
+            var q = Opt(args, "--question");
+            if (string.IsNullOrWhiteSpace(q)) q = DemoFixtures.Question;   // demo has a safe synthetic default
+            return await DemoOrchestrator.RunDemoAsync(Runner(args), q!);
+        }
     case "searchmodes":
         return await RunSearchModesAsync(args);
     case "batch":
@@ -38,8 +53,22 @@ switch (mode)
     case "live":
         return await RunLiveSingleAsync(args, outputDir);
     default:
-        Console.WriteLine("Usage: selftest [--with-browser] | retention-test | searchmodes --w1 .. --w2 .. --w3 .. | batch --term <phrase> [--comment-phrase <phrase>]... | live [--field comments|description]");
+        Console.WriteLine("Usage: selftest [--with-browser] | model-login | doctor [--shared-home] | retention-test [--shared-home] | realmodeltest [--shared-home] | demo [--question <q>] [--shared-home] | searchmodes --w1 .. --w2 .. --w3 .. | batch --term <phrase> [--comment-phrase <phrase>]... | live [--field comments|description]");
         return 2;
+}
+
+// Select the private (default) or shared (disclosed) Codex login home for model-backed commands.
+static PrivateCodexRunner Runner(string[] a) => new(a.Contains("--shared-home")
+    ? PrivateCodexRunner.SharedHomeOptionsForDisclosedVerification()
+    : PrivateCodexRunner.DefaultOptions());
+
+static async Task<int> RunDoctorAsync(PrivateCodexRunner runner)
+{
+    var (loggedIn, status) = await runner.DoctorAsync(CancellationToken.None);
+    Console.WriteLine($"Codex home: {runner.CurrentOptions.CodexHome} ({(runner.CurrentOptions.IsSharedHome ? "shared" : "private")})");
+    Console.WriteLine($"Login status: {(loggedIn ? "Logged in using ChatGPT" : "NOT logged in (" + status + ")")}");
+    if (!loggedIn) Console.WriteLine("Run: " + PrivateCodexRunner.LoginCommand());
+    return loggedIn ? 0 : 1;
 }
 
 static string? Opt(string[] a, string name) => a.SkipWhile(x => x != name).Skip(1).FirstOrDefault();
@@ -94,10 +123,21 @@ static async Task<int> RunBatchAsync(string[] args, string outputDir)
     if (string.IsNullOrWhiteSpace(term)) { Console.WriteLine("Provide --term <description search phrase> (generic product terms, no customer names)."); return 2; }
     var commentPhrases = OptAll(args, "--comment-phrase").Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
 
+    // Question is required and validated BEFORE any browser launch. --question allows scripted input;
+    // otherwise prompt (with one retry). A blank question never reaches the browser or the pipeline.
+    var question = Opt(args, "--question")?.Trim() ?? "";
+    if (question.Length == 0)
+    {
+        for (var attempt = 0; attempt < 2 && question.Length == 0; attempt++)
+        {
+            Console.Write("Enter the internal question for Ticket Checker (privacy-filtered, not printed): ");
+            question = Console.ReadLine()?.Trim() ?? "";
+        }
+    }
+    if (question.Length == 0) { Console.WriteLine("No question provided; nothing launched. (Use --question \"...\" for scripted runs.)"); return 2; }
+
     Console.WriteLine("batch (live, bounded): description search + up to 5 distinct tickets.");
     Console.WriteLine("Comment search runs only for the phrases you pass with --comment-phrase.");
-    Console.Write("Enter the internal question for Ticket Checker (it will be privacy-filtered, not printed): ");
-    var question = Console.ReadLine()?.Trim() ?? "";
 
     await using var reader = await PlaywrightPortalEvidenceReader.CreateAsync(LoginPrompt());
     var session = await reader.EnsureSessionAsync(CancellationToken.None);

@@ -33,26 +33,42 @@ public static class ContractValidatorV11
         if (!OnlyProps(payload, "items")) return (null, "payload-unexpected-property");
         if (!payload.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return (null, "items-missing");
 
-        var decisions = new List<PiiReviewDecision>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        // Item-level is tolerant-but-SAFE: a missing, malformed or out-of-enum item becomes a BLOCK
+        // decision rather than rejecting the whole batch. Only envelope errors reject the message.
+        // Unknown redaction_categories are normalised to OTHER (advisory). Any residual_concern (known or
+        // not) is preserved, because a non-empty concern list blocks the item downstream.
+        var byRef = new Dictionary<string, PiiReviewDecision>(StringComparer.Ordinal);
         foreach (var i in items.EnumerateArray())
         {
-            if (!OnlyProps(i, "source_ref", "decision", "sanitized_text", "redaction_categories", "uncertainty", "residual_concerns"))
-                return (null, "item-unexpected-property");
-            var r = Str(i, "source_ref"); var d = Str(i, "decision"); var t = Str(i, "sanitized_text"); var u = Str(i, "uncertainty");
-            var cats = StrArray(i, "redaction_categories"); var res = StrArray(i, "residual_concerns");
-            if (r is null || d is null || t is null || u is null || cats is null || res is null) return (null, "item-field-missing");
-            if (!SourceRef.IsMatch(r) || !requestedRefs.Contains(r) || !seen.Add(r)) return (null, "item-source-ref-invalid");
-            if (!Enums.Decisions.Contains(d) || !Enums.Uncertainty.Contains(u)) return (null, "item-enum-invalid");
-            if (t.Length > V11.MaxItemTextChars) return (null, "item-text-too-long");
-            if (d == "APPROVE" && t.Trim().Length == 0) return (null, "item-approve-without-text");
-            if (cats.Any(c => !Enums.RedactionCategories.Contains(c)) || res.Any(c => !Enums.RedactionCategories.Contains(c)) || res.Count > 10)
-                return (null, "item-category-invalid");
-            decisions.Add(new PiiReviewDecision(r, d, t, cats, u, res));
-        }
-        if (seen.Count != requestedRefs.Count) return (null, "items-incomplete");
+            if (i.ValueKind != JsonValueKind.Object) continue;
+            var r = Str(i, "source_ref");
+            if (r is null || !SourceRef.IsMatch(r) || !requestedRefs.Contains(r) || byRef.ContainsKey(r)) continue;
 
-        return (Wrap(expect, new PiiReviewResultPayload(decisions), json), "");
+            var d = Str(i, "decision"); var t = Str(i, "sanitized_text"); var u = Str(i, "uncertainty");
+            var rawCats = StrArray(i, "redaction_categories") ?? new List<string>();
+            var res = StrArray(i, "residual_concerns") ?? new List<string> { "UNPARSEABLE" };
+
+            // Any shape problem -> force BLOCK (safe default), keeping the ref present.
+            var safe = d is "APPROVE" or "BLOCK" && t is not null && u is not null
+                       && Enums.Uncertainty.Contains(u) && t.Length <= V11.MaxItemTextChars
+                       && !(d == "APPROVE" && t.Trim().Length == 0) && res.Count <= 10
+                       && OnlyProps(i, "source_ref", "decision", "sanitized_text", "redaction_categories", "uncertainty", "residual_concerns");
+
+            if (!safe)
+                byRef[r] = new PiiReviewDecision(r, "BLOCK", "", new List<string> { "OTHER" }, "HIGH", new List<string> { "MALFORMED_REVIEW_ITEM" });
+            else
+            {
+                var cats = rawCats.Select(c => Enums.RedactionCategories.Contains(c) ? c : "OTHER").Distinct().ToList();
+                byRef[r] = new PiiReviewDecision(r, d!, t!, cats, u!, res);
+            }
+        }
+
+        // Every requested ref must be represented; any omitted ref is a BLOCK (never a silent approve).
+        foreach (var req in requestedRefs)
+            if (!byRef.ContainsKey(req))
+                byRef[req] = new PiiReviewDecision(req, "BLOCK", "", new List<string> { "OTHER" }, "HIGH", new List<string> { "MISSING_REVIEW_ITEM" });
+
+        return (Wrap(expect, new PiiReviewResultPayload(byRef.Values.ToList()), json), "");
     }
 
     /// <summary>Parses and validates a TICKET_CHECK_RESULT against the request it answers.</summary>

@@ -37,10 +37,16 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
 {
     public sealed record TextItem(string SourceRef, string Kind, string RawHtmlOrText);
 
+    /// <summary>One eligible finding with its approved sanitized text. Written ONLY to a private,
+    /// internal-labelled artifact by the caller; never placed in a BatchReport, console or log.</summary>
+    public sealed record PrivateFindingItem(string SourceRef, string Kind, string Classification, string AppliesTo, string SanitizedText);
+    public sealed record PrivateFinding(string CaseId, string ApprovedQuestion, string InternalFinding, string Confidence, IReadOnlyList<PrivateFindingItem> Items);
+
     public async Task<BatchReport> RunAsync(
         string caseId, string requestId, int ticketsInspected,
         string rawQuestion, IReadOnlyList<TextItem> ticketItems,
-        ModelPolicyGate.Status gate, CancellationToken ct)
+        ModelPolicyGate.Status gate, CancellationToken ct,
+        Action<PrivateFinding>? privateSink = null)
     {
         // ---- Stage A: pre-filter the question and every ticket item -----------------------------
         var question = LocalPrefilter.Run("SRC-Q", "QUESTION", rawQuestion);
@@ -147,12 +153,18 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
         }
 
         // Stage E: quotes already validated as exact substrings by the contract validator.
+        var findingItems = new List<PrivateFindingItem>();
         foreach (var a in approved)
         {
             var cls = checkMsg.Payload.Items.FirstOrDefault(i => i.SourceRef == a.SourceRef);
             reports.Add(new ItemReport(a.SourceRef, a.Kind, ItemOutcome.EligibleForReview, BlockReason.None,
                 cls?.Classification, cls?.AppliesTo, "UNKNOWN"));
+            // Private sink carries the approved sanitized text for the internal tester view only.
+            findingItems.Add(new PrivateFindingItem(a.SourceRef, a.Kind, cls?.Classification ?? "OTHER", cls?.AppliesTo ?? "UNKNOWN", a.Text));
         }
+
+        // The private finding (with sanitized text) is handed to the caller's sink only, never to the report.
+        privateSink?.Invoke(new PrivateFinding(caseId, approvedQuestion, checkMsg.Payload.InternalFinding, checkMsg.Payload.Confidence, findingItems));
 
         return Summarize(caseId, ticketsInspected, reports, checkMsg.Payload.InternalFinding, checkMsg.Payload.Confidence, gate);
     }

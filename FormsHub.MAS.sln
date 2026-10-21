@@ -19,6 +19,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{95FEA736
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FormsHub.KbConnector.Checks", "Connector\tests\FormsHub.KbConnector.Checks\FormsHub.KbConnector.Checks.csproj", "{AEBD6817-64ED-4E2F-AECA-86266F3CAE3B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PortalBrowserProbe", "PortalBrowserProbe\PortalBrowserProbe.csproj", "{F364606F-12F1-4F91-9C59-4CFB8C457ADB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -77,6 +79,18 @@ Global
 		{AEBD6817-64ED-4E2F-AECA-86266F3CAE3B}.Release|x64.Build.0 = Release|Any CPU
 		{AEBD6817-64ED-4E2F-AECA-86266F3CAE3B}.Release|x86.ActiveCfg = Release|Any CPU
 		{AEBD6817-64ED-4E2F-AECA-86266F3CAE3B}.Release|x86.Build.0 = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|x64.Build.0 = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Debug|x86.Build.0 = Debug|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|x64.ActiveCfg = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|x64.Build.0 = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|x86.ActiveCfg = Release|Any CPU
+		{F364606F-12F1-4F91-9C59-4CFB8C457ADB}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
