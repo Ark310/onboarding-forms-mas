@@ -8,7 +8,7 @@ string FindRoot() {
     foreach(var origin in new[]{Directory.GetCurrentDirectory(),AppContext.BaseDirectory})
         for(var dir=new DirectoryInfo(origin);dir is not null;dir=dir.Parent)
             if(File.Exists(Path.Combine(dir.FullName,"settings.json")) && Directory.Exists(Path.Combine(dir.FullName,"Shared"))) return dir.FullName;
-    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5 folder.");
+    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5.1 folder.");
 }
 try {
     string root=FindRoot();
@@ -25,7 +25,9 @@ try {
     Console.WriteLine("Connector health: OK (live ReadMe authorization is checked by retrieval, not health).");
     if(args.Contains("--doctor")) return 0;
     await using var portal=new PortalFallback(settings);
-    if(portalMode=="live")Console.WriteLine("LIVE INTERNAL POC: KB -> portal -> PII Review -> TicketChecker -> internal support response. Manual portal login once per session. This is not an externally published customer service.");
+    if(portalMode=="live") { await portal.StartAsync(CancellationToken.None); }
+    if(args.Contains("--portal-check")) return 0;
+    if(portalMode=="live")Console.WriteLine("LIVE INTERNAL POC: KB -> portal -> PII Review -> TicketChecker -> internal support response. Portal is ready; saved login is reused while valid. This is not an externally published customer service.");
     var protocol=JsonNode.Parse(File.ReadAllText(Path.Combine(root,"Shared","Protocol","Agent_Message_Schema_v1.0.json")))!;
     var csSchema=JsonNode.Parse(File.ReadAllText(Path.Combine(root,"Agents","CustomerSupport","output.schema.json")))!;
     string kbInstructions=File.ReadAllText(Path.Combine(root,"Agents","KnowledgeBase","instructions.txt"));
@@ -88,12 +90,9 @@ try {
             Console.WriteLine("Ticket handoff DRAFT saved: "+file+" (not submitted; TicketCreation agent is not installed).");
         } else if(action!="RESPOND") throw new InvalidDataException("Unknown final routing action");
         else if(cs["handoff_json"] is not null) throw new InvalidDataException("RESPOND cannot contain a handoff");
-        string reply=cs["customer_reply"]!.GetValue<string>();Console.WriteLine("Support: "+reply);
-        // Render actual consulted source URLs separately, even if the support model omits them in its prose.
-        if(context["current_kb_response"]?["payload"]?["decision"]?.GetValue<string>()=="ANSWER_SUPPORTED")
-            foreach(var source in context["current_kb_response"]!["payload"]!["sources"]!.AsArray().DistinctBy(x=>x!["url"]!.GetValue<string>())) {
-                string url=source!["url"]!.GetValue<string>();if(!reply.Contains(url,StringComparison.Ordinal))Console.WriteLine("Source: "+url);
-            }
+        string reply=AnswerPresentation.ForMarkdown(cs["customer_reply"]!.GetValue<string>(),context["current_kb_response"]);
+        Console.WriteLine("\nSupport:\n"+AnswerPresentation.PlainText(reply)+"\n");
+        await File.WriteAllTextAsync(Path.Combine(runDir,$"{turn:D3}-answer.md"),reply,Encoding.UTF8);
         history.Add(new JsonObject{{"role","assistant"},{"text",reply}});
         Console.WriteLine("Saved support handoffs (no raw portal text): "+runDir);
         if(once)break;

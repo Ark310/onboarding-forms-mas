@@ -9,11 +9,34 @@ namespace FormsHub.Coordinator;
 /// <summary>
 /// Live-only portal integration. It opens a dedicated browser and asks for manual login once, then
 /// searches and reads up to five candidates automatically. Raw HTML remains in process memory.
-/// Private model login is reused across calls; portal cookies are not exported or persisted.
+/// Private model login is reused across calls; portal login is retained in a restricted dedicated Chrome profile.
 /// </summary>
 public sealed class PortalFallback(Settings settings) : IAsyncDisposable
 {
     private PlaywrightPortalEvidenceReader? browser;
+    /// <summary>Prepare portal access before chat/demo questions. A valid saved session skips login.</summary>
+    public async Task StartAsync(CancellationToken ct)
+    {
+        if (browser is null) {
+            Console.WriteLine("  [Portal] opening the dedicated portal browser...");
+            try {
+                browser = await PlaywrightPortalEvidenceReader.CreateAsync(() => {
+                    Console.WriteLine("  [Portal] Log in and complete 2FA in Chrome. No Enter key needed; startup continues automatically.");
+                    return Task.CompletedTask;
+                }, rememberSession: true);
+            } catch {
+                throw new InvalidOperationException("PORTAL_BROWSER_START_FAILED: Chrome could not start with the dedicated profile. Close the previous POC Chrome window and retry. Installed Google Chrome is required.");
+            }
+        }
+        PortalSessionResult session;
+        try { session = await browser.EnsureSessionAsync(ct); }
+        catch (OperationCanceledException) { throw; }
+        catch { throw new InvalidOperationException("PORTAL_NOT_READY: browser readiness check failed; " + browser.StartupDiagnostic); }
+        if (session.Status != PortalLookupStatus.Success)
+            throw new InvalidOperationException($"PORTAL_NOT_READY: stage={session.FailedStep}; {browser.StartupDiagnostic}. The search form did not become ready. No ticket search or model review was started.");
+        Console.WriteLine("  [Portal] READY — authenticated search form verified; session reused for subsequent questions.");
+    }
+
     public async Task<JsonNode> LookupAsync(JsonNode kbRequest,string caseId,string requestId,CancellationToken ct)
     {
         var question=kbRequest["payload"]!["normalized_question"]!.GetValue<string>();
@@ -25,22 +48,15 @@ public sealed class PortalFallback(Settings settings) : IAsyncDisposable
         Console.WriteLine("  [Portal] searching live tickets (at most five)...");
         PlaywrightPortalEvidenceReader.RawBatch raw;
         try {
-            if(browser is null) {
-                browser=await PlaywrightPortalEvidenceReader.CreateAsync(()=>{
-                    Console.WriteLine("Portal browser opened. Log in manually and complete 2FA. Return here and press ENTER once.");
-                    if(Console.ReadLine() is null)throw new InvalidOperationException("Interactive login input unavailable");
-                    return Task.CompletedTask;
-                });
-                var session=await browser.EnsureSessionAsync(ct);
-                if(session.Status!=PortalLookupStatus.Success){await browser.DisposeAsync();browser=null;return Failure("Portal login/navigation could not be verified.");}
-            }
+            // Also detects expired sessions during a long demo. Valid sessions need no interaction.
+            await StartAsync(ct);
             var phrase=SearchPhrase(question);
             if(string.IsNullOrWhiteSpace(phrase))return Failure("No usable search terms were present; clarify the product issue.");
             // Owner reports 1–3-word comment searches work. Both searches use the same explicit
             // normalized product phrase, bounded to two words. Neither is an exhaustive semantic search.
-            raw=await browser.RetrieveDescriptionBatchAsync(phrase,[phrase],5,ct);
+            raw=await browser!.RetrieveDescriptionBatchAsync(phrase,[phrase],5,ct);
         } catch(OperationCanceledException){throw;}
-          catch{return Failure("Portal retrieval failed. No ticket content was released.");}
+          catch { Console.WriteLine("  [Portal] retrieval unavailable; " + (browser?.StartupDiagnostic ?? "browser=unavailable")); return Failure("Portal retrieval failed. No ticket content was released."); }
         var limits=raw.RetrievalLimits.ToList();
         limits.Add("Live description and short comment search; first result pages only; at most five distinct tickets. Results are not exhaustive.");
         limits.Add("Internal owner POC only. External comment visibility and cross-customer reuse are unverified.");

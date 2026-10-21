@@ -25,6 +25,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tests", "Tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FormsHub.Workflow.Checks", "Tests\FormsHub.Workflow.Checks\FormsHub.Workflow.Checks.csproj", "{EC5FD928-F5D7-44AA-9151-43CF084AB37C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FormsHub.Browser.Checks", "Tests\FormsHub.Browser.Checks\FormsHub.Browser.Checks.csproj", "{E102668E-42E2-4140-8DB4-4C51A185EBEC}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -107,6 +109,18 @@ Global
 		{EC5FD928-F5D7-44AA-9151-43CF084AB37C}.Release|x64.Build.0 = Release|Any CPU
 		{EC5FD928-F5D7-44AA-9151-43CF084AB37C}.Release|x86.ActiveCfg = Release|Any CPU
 		{EC5FD928-F5D7-44AA-9151-43CF084AB37C}.Release|x86.Build.0 = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|x64.Build.0 = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Debug|x86.Build.0 = Debug|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|x64.ActiveCfg = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|x64.Build.0 = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|x86.ActiveCfg = Release|Any CPU
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -119,5 +133,6 @@ Global
 		{95FEA736-6031-F2CD-A51A-C08694CA8402} = {B50FFE52-722A-EC7E-6412-8DBEAD04E11F}
 		{AEBD6817-64ED-4E2F-AECA-86266F3CAE3B} = {95FEA736-6031-F2CD-A51A-C08694CA8402}
 		{EC5FD928-F5D7-44AA-9151-43CF084AB37C} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{E102668E-42E2-4140-8DB4-4C51A185EBEC} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal

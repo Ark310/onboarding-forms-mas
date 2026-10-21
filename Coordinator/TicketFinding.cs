@@ -18,7 +18,7 @@ public static class TicketFinding
         foreach (var e in evidence ?? []) items.Add(new JsonObject { ["source_ref"] = e.SourceRef, ["text"] = e.Text });
         return new JsonObject {
             ["schema_version"]="1.1", ["message_type"]="TICKET_FINDING", ["case_id"]=caseId,
-            ["request_id"]=requestId, ["sender"]="TicketChecker", ["sender_version"]="0.5",
+            ["request_id"]=requestId, ["sender"]="TicketChecker", ["sender_version"]="0.5.1",
             ["recipient"]="CustomerSupport", ["payload"]=new JsonObject {
                 ["mode"]="LIVE", ["audience"]="INTERNAL_POC", ["status"]=status,
                 ["customer_releasable"]=false, ["external_visibility"]="UNKNOWN", ["cross_customer_reuse"]="NOT_REVIEWED",

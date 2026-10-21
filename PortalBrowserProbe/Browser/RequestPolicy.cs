@@ -11,7 +11,7 @@ namespace PortalBrowserProbe.Browser;
 ///      manual login -> advanced search (description) -> open ticket -> read comments.
 ///
 /// Rules are labelled OBSERVED (seen in live traffic during discovery) or CODE-DERIVED (seen only in the
-/// public frontend code and needed for login/encryption bootstrap). Reference lookups, dashboards,
+/// public frontend code and needed for login/encryption bootstrap). Unlisted reference lookups, dashboards,
 /// attachments/downloads, writes, SQL and dynamic-query endpoints are deliberately absent.
 /// A blocked request that breaks the page is reported, not silently allowed.
 /// </summary>
@@ -36,6 +36,7 @@ public static class RequestPolicy
         Allow("POST", "/api/auth/refresh",                 "CODE-DERIVED: token refresh on 401"),
         Allow("GET",  "/api/encryption/publickey",         "CODE-DERIVED: encryption bootstrap"),
         Allow("GET",  "/api/profile",                      "OBSERVED on every page load"),
+        Allow("GET",  "/api/auth/profile",                 "CODE-DERIVED: current public frontend auth interceptor, 2026-10-21"),
 
         // Advanced search page and the UI's own description search.
         Allow("GET",  "/api/ModulePermissions/check-access", "OBSERVED on advanced-search load"),

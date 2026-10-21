@@ -9,7 +9,7 @@ namespace PortalBrowserProbe.Portal;
 
 /// <summary>
 /// Browser-assisted implementation of IPortalEvidenceReader. Navigation is bounded to:
-/// login page -> advanced search -> one search -> one operator-authorised result.
+/// verified login/search readiness -> bounded searches -> approved ticket read pages.
 /// It never clicks ticket controls (save, comment, resolve, merge, subscribe, flag, upload, ...);
 /// the only click is the advanced-search "Search" button. Ticket pages are opened by direct
 /// navigation (no hovering over result rows, which triggers comment previews).
@@ -28,7 +28,7 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
     private Guid _currentSearchId = Guid.Empty;
     private string? _currentSearchTerm; // held only to act as a canary for the output validator
 
-    private PlaywrightPortalEvidenceReader(BrowserSession session, ReadOnlyRequestGuard guard, Func<Task> waitForOperatorLogin)
+    internal PlaywrightPortalEvidenceReader(BrowserSession session, ReadOnlyRequestGuard guard, Func<Task> waitForOperatorLogin)
     {
         _session = session;
         _guard = guard;
@@ -39,33 +39,65 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
     public IReadOnlyDictionary<string, int> BlockedRequests => _guard.BlockedRequests;
     public int AllowedSearchPosts => _guard.AllowedSearchPosts;
 
-    /// <param name="waitForOperatorLogin">Called after the login page opens; returns when the operator says login is done.</param>
-    public static async Task<PlaywrightPortalEvidenceReader> CreateAsync(Func<Task> waitForOperatorLogin)
+    /// <param name="waitForOperatorLogin">Announces manual login. The reader verifies readiness afterwards; the MAS callback does not block on console input.</param>
+    public static async Task<PlaywrightPortalEvidenceReader> CreateAsync(Func<Task> waitForOperatorLogin, bool rememberSession = false)
     {
         var guard = new ReadOnlyRequestGuard();
-        var session = await BrowserSession.LaunchAsync(headless: false, guard);
+        var session = await BrowserSession.LaunchAsync(headless: false, guard, rememberSession ? PortalProfile.DirectoryPath : null);
         return new PlaywrightPortalEvidenceReader(session, guard, waitForOperatorLogin);
     }
 
     private IPage Page => _session.Page;
 
+    /// <summary>Safe diagnostic values only: no URLs, response bodies, credentials or portal text.</summary>
+    public string StartupDiagnostic => $"http={_session.DocumentStatus?.ToString() ?? "NONE"}; network={_session.NetworkCode}; script_errors={_session.ScriptErrors}; failed_requests={_session.FailedRequests}; blocked=" +
+        string.Join(",", _guard.BlockedRequests.GroupBy(x => x.Key.Split(':')[0]).Select(g => g.Key + "=" + g.Sum(x => x.Value)));
+
     public async Task<PortalSessionResult> EnsureSessionAsync(CancellationToken cancellationToken)
     {
-        try
-        {
-            await Page.GotoAsync(VerifiedSelectors.PortalOrigin + VerifiedSelectors.LoginPath, new() { Timeout = StepTimeoutMs });
+        // First try the actual work page: an existing valid session needs no login interruption.
+        // DOMContentLoaded avoids waiting on analytics or other background requests to become idle.
+        try {
+            await Page.GotoAsync(VerifiedSelectors.PortalOrigin + VerifiedSelectors.AdvancedSearchPath,
+                new() { Timeout = StepTimeoutMs, WaitUntil = WaitUntilState.DOMContentLoaded });
+            await Page.BringToFrontAsync();
+        } catch (Exception) { return new(PortalLookupStatus.NavigationFailure, ProbeStep.OpenAdvancedSearch); }
+
+        var deadline = DateTime.UtcNow.AddMinutes(10);
+        var renderDeadline = DateTime.UtcNow.AddSeconds(30);
+        bool announced = false;
+        while (DateTime.UtcNow < deadline) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Page.IsClosed) return new(PortalLookupStatus.NavigationFailure, ProbeStep.SessionCheck);
+            if (IsLoginPage()) {
+                // Check only structure/visibility, never read entered credentials. A blank /login
+                // document is a rendering failure, not a reason to wait ten minutes for the user.
+                bool loginVisible = await Page.Locator(".login-card").IsVisibleAsync();
+                if (loginVisible) {
+                    if (!announced) { await _waitForOperatorLogin(); announced = true; }
+                    renderDeadline = DateTime.UtcNow.AddSeconds(30);
+                } else if (DateTime.UtcNow > renderDeadline) return new(PortalLookupStatus.NavigationFailure, ProbeStep.LoginPage);
+            } else {
+                if (await SearchFormReadyAsync()) return new(PortalLookupStatus.Success, ProbeStep.None);
+                // The login may land on a dashboard. Navigate to the approved search page once
+                // the login route has gone away; no dashboard/ticket action is clicked.
+                if (new Uri(Page.Url).AbsolutePath != VerifiedSelectors.AdvancedSearchPath) {
+                    try { await Page.GotoAsync(VerifiedSelectors.PortalOrigin + VerifiedSelectors.AdvancedSearchPath,
+                        new() {Timeout = StepTimeoutMs, WaitUntil = WaitUntilState.DOMContentLoaded}); }
+                    catch (Exception) { return new(PortalLookupStatus.NavigationFailure, ProbeStep.OpenAdvancedSearch); }
+                }
+                if (DateTime.UtcNow > renderDeadline) return new(PortalLookupStatus.NavigationFailure, ProbeStep.OpenAdvancedSearch);
+            }
+            await Task.Delay(500, cancellationToken);
         }
-        catch (Exception) { return new(PortalLookupStatus.NavigationFailure, ProbeStep.LoginPage); }
+        return new(PortalLookupStatus.LoginRequired, ProbeStep.SessionCheck);
+    }
 
-        // The probe does not read, focus or observe the login form; it simply waits for the operator.
-        await _waitForOperatorLogin();
-        cancellationToken.ThrowIfCancellationRequested();
-
-        return await OpenAdvancedSearchAsync() switch
-        {
-            null => new(PortalLookupStatus.Success, ProbeStep.None),
-            var failure => new(failure.Value.Status, failure.Value.Step)
-        };
+    private async Task<bool> SearchFormReadyAsync()
+    {
+        if (!Uri.TryCreate(Page.Url, UriKind.Absolute, out var url) || url.AbsolutePath != VerifiedSelectors.AdvancedSearchPath) return false;
+        try { return await Page.Locator(VerifiedSelectors.DescriptionContainsInput).IsVisibleAsync(); }
+        catch { return false; }
     }
 
     public async Task<PortalSearchResult> SearchAsync(PortalSearchRequest request, CancellationToken cancellationToken)
@@ -142,7 +174,7 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
 
         try
         {
-            await Page.GotoAsync(href, new() { Timeout = StepTimeoutMs });
+            await Page.GotoAsync(href, new() { Timeout = StepTimeoutMs, WaitUntil = WaitUntilState.DOMContentLoaded });
             if (IsLoginPage()) return Fail(PortalLookupStatus.LoginRequired, ProbeStep.OpenTicket);
             if (!TicketHref.IsMatch(new Uri(Page.Url).AbsolutePath)) return Fail(PortalLookupStatus.NavigationFailure, ProbeStep.OpenTicket);
             await Page.Locator(VerifiedSelectors.TicketEditRoot).WaitForAsync(new() { Timeout = StepTimeoutMs });
@@ -332,8 +364,9 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
     {
         try
         {
-            await Page.GotoAsync(VerifiedSelectors.PortalOrigin + VerifiedSelectors.AdvancedSearchPath, new() { Timeout = StepTimeoutMs });
-            await Page.WaitForLoadStateAsync(LoadState.NetworkIdle, new() { Timeout = StepTimeoutMs });
+            await Page.GotoAsync(VerifiedSelectors.PortalOrigin + VerifiedSelectors.AdvancedSearchPath, new() { Timeout = StepTimeoutMs, WaitUntil = WaitUntilState.DOMContentLoaded });
+            if (IsLoginPage()) return (PortalLookupStatus.LoginRequired, ProbeStep.SessionCheck);
+            await Page.Locator(VerifiedSelectors.DescriptionContainsInput).WaitForAsync(new() { Timeout = StepTimeoutMs });
         }
         catch (Exception) { return (PortalLookupStatus.NavigationFailure, ProbeStep.OpenAdvancedSearch); }
 

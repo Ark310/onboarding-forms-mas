@@ -53,6 +53,20 @@ var tooMany=await bridge.ReviewAsync("How was export resolved?",cid,rid,5,Enumer
 Check("over-budget evidence does not reach models",tooMany["payload"]!["status"]!.GetValue<string>()=="RETRIEVAL_FAILURE");
 Check("literal search phrase is bounded",PortalFallback.SearchPhrase("How do I fix form export mapping permissions?").Split(' ').Length<=2);
 
+// Regression: supported KB content must survive final CS summarisation and retain one source list.
+var kbPresentation=JsonNode.Parse("""
+{"payload":{"decision":"ANSWER_SUPPORTED","answer":"## Add a team\n\n1. Open **Manage Teams**.\n2. Enter the optional description.\n3. Set permissions, then **Save**.\n\nSource: https://docs.contoso.example/docs/teams","limitations":["Granular permission options are not documented."],"sources":[{"title":"Manage Teams","url":"https://docs.contoso.example/docs/teams"},{"title":"Manage Teams","url":"https://docs.contoso.example/docs/teams"}]}}
+""")!;
+var presentationType=typeof(PortalRouting).Assembly.GetType("FormsHub.Coordinator.AnswerPresentation");
+var render=presentationType?.GetMethod("ForConsole");
+var rendered=render?.Invoke(null,new object?[]{"Shortened response.",kbPresentation}) as string ?? "";
+Check("KB full steps survive shortened CS reply",rendered.Contains("optional description")&&rendered.Contains("3. Set permissions"));
+Check("KB limitations survive presentation",rendered.Contains("Granular permission options"));
+Check("KB source URL rendered once",rendered.Split("https://docs.contoso.example/docs/teams").Length-1==1);
+Check("console formatting removes Markdown emphasis",rendered.Contains("Manage Teams")&&!rendered.Contains("**")&&!rendered.Contains("##"));
+Check("verified auth profile read dependency allowed",PortalBrowserProbe.Browser.RequestPolicy.Evaluate("GET","https://support-api.contoso.example/api/auth/profile",false).Verdict==PortalBrowserProbe.Browser.RequestPolicy.Verdict.Allow);
+Check("auth profile mutation remains blocked",PortalBrowserProbe.Browser.RequestPolicy.Evaluate("PUT","https://support-api.contoso.example/api/auth/profile",false).Verdict==PortalBrowserProbe.Browser.RequestPolicy.Verdict.Block);
+
 // Run the real private subprocess wrapper against a tiny stand-in CLI (no OpenAI call).
 var temp=Path.Combine(Path.GetTempPath(),"AML-private-runner-check-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(temp);
 try {

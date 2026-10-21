@@ -1,3 +1,5 @@
+> These are historical standalone-probe instructions. For the integrated v0.5.1 live MAS, use ../README_FIRST.md and Run-POC.cmd. The integrated adapter now prepares a persistent portal login before chat; the standalone probe still has its older defaults.
+
 # PortalBrowserProbe
 
 A bounded feasibility probe for a **temporary**, browser-assisted FormsHub portal adapter.

@@ -57,9 +57,10 @@ fs.writeFileSync(output,JSON.stringify(result));console.log(JSON.stringify({type
   dll=root/'Coordinator/bin/Release/net10.0/FormsHub.Coordinator.dll'
   def run(mode,extra=None):
    env['AML_TEST_MODE']=mode
-   return subprocess.run([a.dotnet,str(dll)]+(extra or []),cwd=target,env=env,input='How do I add a team? & echo not-a-command\n/exit\n',capture_output=True,text=True,timeout=30)
+   return subprocess.run([a.dotnet,str(dll)]+(extra or ['--portal','off']),cwd=target,env=env,input='How do I add a team? & echo not-a-command\n/exit\n',capture_output=True,text=True,timeout=30)
   good=run('good');assert good.returncode==0,good.stdout+good.stderr
-  assert 'Synthetic response for transport testing only.' in good.stdout
+  assert 'TEST FIXTURE ONLY: This simulated KB response describes team setup.' in good.stdout
+  assert 'Synthetic response for transport testing only.' not in good.stdout
   assert len(list((target/'Runs').glob('*/001-kb-request.json')))==1
   assert len(list((target/'Runs').glob('*/001-cs-final.json')))==1
   print('PASS automatic three-stage routing with separate processes and saved JSON')
@@ -72,13 +73,8 @@ fs.writeFileSync(output,JSON.stringify(result));console.log(JSON.stringify({type
   assert 'one recovery attempt' in recovered.stdout
   assert len(list((target/'Runs').glob('*/001-kb-response.json.events.jsonl.attempt1')))==2
   print('PASS single no-call failure recovers and preserves first attempt')
-  portal=run('portal-failure');assert portal.returncode==0,portal.stdout+portal.stderr
-  matches=list((target/'Runs').glob('*/001-ticket-finding.json'))
-  assert len(matches)==1,'Coordinator never invoked ticket fallback'
-  finding=json.loads(matches[0].read_text())
-  assert finding['payload']['status']=='RETRIEVAL_FAILURE' and finding['payload']['evidence']==[]
-  assert '[TicketChecker] RETRIEVAL_FAILURE' in portal.stdout
-  print('PASS actual coordinator invokes portal fallback and safely renders retrieval failure')
+  # Browser/readiness suites cover session lifecycle separately. This process suite
+  # exercises KB-only flow and never opens the real portal.
   api=run('api'  ,['--doctor']);assert api.returncode!=0 and 'API-key login is not accepted' in api.stderr,api.stdout+api.stderr
   print('PASS API-key login rejected; child processes do not inherit key variables')
 finally: server.shutdown();server.server_close()
