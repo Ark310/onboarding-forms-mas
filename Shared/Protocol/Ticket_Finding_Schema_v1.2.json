@@ -16,7 +16,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "1.1"
+      "const": "1.2"
     },
     "message_type": {
       "type": "string",
@@ -34,7 +34,7 @@
     },
     "sender_version": {
       "type": "string",
-      "const": "0.5"
+      "const": "0.5.2"
     },
     "recipient": {
       "type": "string",
@@ -87,17 +87,46 @@
             "additionalProperties": false,
             "required": [
               "source_ref",
-              "text"
+              "text",
+              "classification",
+              "evidence_quote",
+              "kind"
             ],
             "properties": {
               "source_ref": {
                 "type": "string",
-                "pattern": "^SRC-[0-9]{2}-(D|[0-9]{2})$"
+                "pattern": "^SRC-[0-9]{2}-(D|T|S|I[0-9]{2}|[0-9]{2})(-P[0-9]{2})?$"
               },
               "text": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 2000
+              },
+              "classification": {
+                "enum": [
+                  "REPORTED_ISSUE",
+                  "SUSPECTED_CAUSE",
+                  "PROPOSED_WORKAROUND",
+                  "CONFIRMED_RESOLUTION",
+                  "ENHANCEMENT_REQUESTED",
+                  "DEVELOPMENT_IN_PROGRESS",
+                  "FIX_REPORTED",
+                  "OTHER"
+                ]
+              },
+              "evidence_quote": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "kind": {
+                "enum": [
+                  "DESCRIPTION",
+                  "COMMENT",
+                  "IMAGE_OBSERVATION",
+                  "TITLE",
+                  "STATUS"
+                ]
               }
             }
           }

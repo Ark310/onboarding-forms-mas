@@ -11,7 +11,7 @@ namespace PortalBrowserProbe.Portal;
 /// Browser-assisted implementation of IPortalEvidenceReader. Navigation is bounded to:
 /// verified login/search readiness -> bounded searches -> approved ticket read pages.
 /// It never clicks ticket controls (save, comment, resolve, merge, subscribe, flag, upload, ...);
-/// the only click is the advanced-search "Search" button. Ticket pages are opened by direct
+/// clicks are restricted to search, verified pagination and local comment/image display preferences. Ticket pages are opened by direct
 /// navigation (no hovering over result rows, which triggers comment previews).
 /// Exceptions are mapped to content-free ProbeStep values; exception messages are never surfaced,
 /// because Playwright messages can contain URLs or element text.
@@ -218,7 +218,8 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
     public sealed record RawBatch(
         int TicketsInspected, IReadOnlyList<RawBatchItem> Items,
         IReadOnlyList<string> SearchModesRun, IReadOnlyList<string> RetrievalLimits,
-        bool DescriptionSelectorVerified);
+        bool DescriptionSelectorVerified, IReadOnlyList<RawImage>? Images = null);
+    public sealed record RawImage(string SourceRef, byte[] Png);
 
     /// <summary>
     /// Runs description search (and each provided comment-search phrase), collects distinct ticket URLs
@@ -229,32 +230,56 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
     public async Task<RawBatch> RetrieveDescriptionBatchAsync(
         string descriptionTerm, IReadOnlyList<string> commentSearchPhrases, int maxTickets, CancellationToken ct)
     {
-        var limits = new List<string>();
-        var modesRun = new List<string>();
-        var orderedUrls = new List<string>();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return await RetrievePlannedBatchAsync(new[]{descriptionTerm}.Concat(commentSearchPhrases).Distinct().ToArray(),maxTickets,1,_=>0,0,ct);
+    }
 
-        async Task CollectAsync(SearchField field, string phrase, string modeLabel)
-        {
-            var result = await SearchAsync(new PortalSearchRequest(phrase, field), ct);
-            modesRun.Add($"{modeLabel}: {result.Status}, rows={result.RenderedResultRows}");
-            if (result.Status != PortalLookupStatus.Success) return;
-            if (result.RenderedResultRows >= 25) limits.Add($"{modeLabel}: result page capped at {result.RenderedResultRows}; more may exist (not an exhaustive search).");
-            foreach (var u in await CollectRowTicketUrlsAsync())
-                if (seen.Add(u) && orderedUrls.Count < 1000) orderedUrls.Add(u);
+    public async Task<RawBatch> RetrievePlannedBatchAsync(IReadOnlyList<string> phrases,int maxTickets,int pagesPerSearch,
+        Func<string,int> rank,int maxImages,CancellationToken ct)
+    {
+        _guard.ImageReadEnabled=maxImages>0;
+        maxTickets=Math.Clamp(maxTickets,1,90);pagesPerSearch=Math.Clamp(pagesPerSearch,1,5);maxImages=Math.Clamp(maxImages,0,30);
+        var limits=new List<string>();var modesRun=new List<string>();
+        var candidates=new Dictionary<string,(int Score,int Hits,int Order)>();int order=0;
+        foreach(var phrase in phrases.Take(10))foreach(var field in new[]{SearchField.Description,SearchField.Comments}) {
+            ct.ThrowIfCancellationRequested();
+            if(phrase.Split(' ',StringSplitOptions.RemoveEmptyEntries).Length is <1 or >3)continue;
+            var result=await SearchAsync(new PortalSearchRequest(phrase,field),ct);
+            modesRun.Add($"{field}: {result.Status}, rows={result.RenderedResultRows}");
+            Console.WriteLine($"  [Portal] query {modesRun.Count}: {field}, {result.Status}, {result.RenderedResultRows} rows");
+            if(result.Status!=PortalLookupStatus.Success)continue;
+            var visited=new HashSet<string>();
+            for(int page=1;page<=pagesPerSearch;page++) {
+                var urls=await CollectRowTicketUrlsAsync();
+                if(urls.Count==0 && await Page.Locator(VerifiedSelectors.ResultRows).CountAsync()>0){limits.Add("Search returned rows but ticket link extraction failed.");break;}
+                var signature=string.Join("|",urls);
+                if(!visited.Add(signature)){limits.Add("Pagination repeated a result page; stopped that search.");break;}
+                var rows=Page.Locator(VerifiedSelectors.ResultRows);
+                foreach(var url in urls) {
+                    int score=0;
+                    // Only matching row text is read, in memory, for local ranking. It never goes to CS/logs.
+                    for(int n=0;n<await rows.CountAsync();n++) {
+                        var hrefs=await rows.Nth(n).Locator(VerifiedSelectors.RowTicketLink).EvaluateAllAsync<string[]>("els=>els.map(e=>e.href)");
+                        if(hrefs.Contains(url)){score=rank(await rows.Nth(n).InnerTextAsync());break;}
+                    }
+                    if(candidates.TryGetValue(url,out var prior))candidates[url]=(Math.Max(score,prior.Score),prior.Hits+1,prior.Order);
+                    else if(candidates.Count<500)candidates[url]=(score,1,order++);
+                }
+                var next=Page.Locator("button[title='Next']"); // public frontend goToPage(currentPage+1), verified 2026-10-21
+                if(await next.CountAsync()!=1){limits.Add("Pagination selector unavailable; first available pages only.");break;}
+                if(await next.IsDisabledAsync())break;
+                if(page==pagesPerSearch){limits.Add("A search reached its page cap; older results may remain.");break;}
+                try {
+                    var response=await Page.RunAndWaitForResponseAsync(()=>next.ClickAsync(),r=>r.Request.Method=="POST"&&r.Url.Contains("/api/advancedsearch/search"),new(){Timeout=StepTimeoutMs});
+                    if(!response.Ok){limits.Add("Next result page failed.");break;}
+                    await Page.WaitForLoadStateAsync(LoadState.NetworkIdle,new(){Timeout=StepTimeoutMs});
+                }catch{limits.Add("Pagination failed; coverage is partial.");break;}
+            }
         }
-
-        await CollectAsync(SearchField.Description, descriptionTerm, "description-search");
-        foreach (var phrase in commentSearchPhrases)
-        {
-            var words = phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
-            await CollectAsync(SearchField.Comments, phrase, $"comment-search-{words}word");
-        }
-
-        if (orderedUrls.Count > maxTickets)
-            limits.Add($"Candidate tickets found exceed the {maxTickets}-ticket cap; only the first {maxTickets} distinct tickets (in result order) were inspected.");
-        var toOpen = orderedUrls.Take(maxTickets).ToList();
-
+        var toOpen=candidates.OrderByDescending(x=>x.Value.Score).ThenByDescending(x=>x.Value.Hits).ThenBy(x=>x.Value.Order).Take(maxTickets).Select(x=>x.Key).ToList();
+        Console.WriteLine($"  [Portal] {candidates.Count} distinct candidates; inspecting {toOpen.Count} ranked tickets.");
+        limits.Add($"Search coverage: {modesRun.Count} searches, {candidates.Count} distinct candidates, {toOpen.Count} selected.");
+        if(candidates.Count>maxTickets)limits.Add("Inspection cap reached; lower-ranked candidates were not inspected.");
+        var images=new List<RawImage>();
         var items = new List<RawBatchItem>();
         var descriptionVerifiedAny = false;
         var ticketIndex = 0;
@@ -262,9 +287,20 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
         {
             ct.ThrowIfCancellationRequested();
             ticketIndex++;
+            Console.WriteLine($"  [Portal] reading ticket {ticketIndex}/{toOpen.Count}");
             var opened = await OpenTicketByUrlAsync(url);
             if (!opened) { limits.Add($"Ticket #{ticketIndex}: open/navigation failed; skipped."); continue; }
 
+            // These are local display preferences in the public frontend, not ticket mutations.
+            // Keep history cards out of the non-update comment count and render inline images.
+            try {
+                var history=Page.GetByLabel("Change history",new(){Exact=true});
+                if(await history.CountAsync()==1 && await history.IsCheckedAsync())await history.UncheckAsync();
+                if(maxImages>0) {
+                    var inline=Page.GetByLabel("Inline images",new(){Exact=true});
+                    if(await inline.CountAsync()==1&&!await inline.IsCheckedAsync())await inline.CheckAsync();
+                }
+            } catch {limits.Add("Could not verify comment/image display preferences; coverage may be incomplete.");}
             // Description: only if a selector verifies on this page; otherwise reported, comments continue.
             var desc = await TryCaptureDescriptionAsync();
             if (desc is not null) descriptionVerifiedAny = true;
@@ -273,19 +309,47 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
             try { await WaitCommentsConsistentAsync(ct); cap = await TicketPageExtractor.CaptureAsync(Page); }
             catch (Exception) { limits.Add($"Ticket #{ticketIndex}: comment capture failed; skipped."); continue; }
 
-            if (!EvidenceBuilder.Build(cap).CommentCountConsistent) {
+            if (!await BatchCommentsCompleteAsync(cap)) {
                 limits.Add($"Ticket #{ticketIndex}: incomplete comment retrieval; the entire ticket was excluded.");
                 continue;
             }
+            var title=Page.Locator("app-dynamic-ticket-edit input[formcontrolname='bg_short_desc']");
+            if(await title.CountAsync()==1)items.Add(new($"SRC-{ticketIndex:00}-T","TITLE",await title.InputValueAsync()));
+            if(maxImages>0) {
+                try{await Page.WaitForLoadStateAsync(LoadState.NetworkIdle,new(){Timeout=10000});}
+                catch{limits.Add("Ticket image loading did not settle; image coverage may be incomplete.");}
+            }
+            if(images.Count<maxImages) {
+                // Capture only rendered ticket-content images, never the whole page or login.
+                var pics=Page.Locator("app-dynamic-ticket-edit img.h-auto, app-dynamic-ticket-edit .comment-html-content img, app-dynamic-ticket-edit [formcontrolname='bg_long_desc'] img");
+                int used=0;
+                if(await pics.CountAsync()>3)limits.Add("More than three images on one ticket; image inspection was capped.");
+                for(int n=0;n<await pics.CountAsync()&&images.Count<maxImages&&used<3;n++) {
+                    var pic=pics.Nth(n);
+                    try {
+                        if(!await pic.IsVisibleAsync())continue;
+                        var valid=await pic.EvaluateAsync<bool>("e=>e.complete && e.naturalWidth>=200 && e.naturalHeight>=80 && e.naturalWidth*e.naturalHeight<=16000000 && !e.currentSrc.startsWith('data:image/svg')");
+                        if(!valid){limits.Add("A ticket image was unloaded, too small, or exceeded the pixel limit; it was not read.");continue;}
+                        byte[] bytes;
+                        try {
+                            var data=await pic.EvaluateAsync<string>("e=>{const c=document.createElement('canvas');c.width=e.naturalWidth;c.height=e.naturalHeight;c.getContext('2d').drawImage(e,0,0);return c.toDataURL('image/png').split(',')[1]}");
+                            bytes=Convert.FromBase64String(data);
+                        } catch {bytes=await pic.ScreenshotAsync(new(){Type=ScreenshotType.Png,Timeout=5000});limits.Add("One image used displayed resolution; small text may be unreadable.");}
+                        if(bytes.Length>8_000_000){limits.Add("Oversize ticket image skipped.");continue;}
+                        images.Add(new($"SRC-{ticketIndex:00}-I{++used:00}",bytes));
+                    }catch{limits.Add("One ticket image could not be captured; image coverage incomplete.");}
+                }
+            } else limits.Add("Image review cap reached; remaining images were not read.");
             if(desc is not null)items.Add(new($"SRC-{ticketIndex:00}-D", "DESCRIPTION", desc));
-            for (var i = 0; i < cap.CommentHtml.Count; i++)
+            if(cap.CommentHtml.Count>50)limits.Add("One ticket exceeded 50 comments; remaining comments were not read.");
+            for (var i = 0; i < Math.Min(cap.CommentHtml.Count,50); i++)
                 items.Add(new($"SRC-{ticketIndex:00}-{i + 1:00}", "COMMENT", cap.CommentHtml[i]));
         }
 
         if (!descriptionVerifiedAny)
             limits.Add("Description selector could not be verified on the inspected tickets; descriptions were NOT extracted (comments only). No whole-page scraping was used.");
 
-        return new RawBatch(toOpen.Count, items, modesRun, limits, descriptionVerifiedAny);
+        return new RawBatch(toOpen.Count, items, modesRun, limits.Distinct().ToArray(), descriptionVerifiedAny, images);
     }
 
     /// <summary>Probe-only: runs one search and returns status + rendered row count (no text).</summary>
@@ -323,13 +387,23 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
         catch (Exception) { return false; }
     }
 
+    private async Task<bool> BatchCommentsCompleteAsync(RawTicketCapture capture)
+    {
+        if(EvidenceBuilder.Build(capture).CommentCountConsistent)return true;
+        // Portal commentCount includes file posts, which have no .comment-html-content.
+        // Public frontend renders each unpinned/pinned post as this card; verify count at runtime.
+        var cards=await Page.Locator("app-dynamic-ticket-edit div.p-2.rounded-lg.border").CountAsync();
+        var header=EvidenceBuilder.Build(capture).CommentHeaderCount;
+        return header is not null && cards==header && cards>=capture.CommentHtml.Count;
+    }
+
     private async Task WaitCommentsConsistentAsync(CancellationToken ct)
     {
         await Page.Locator(VerifiedSelectors.CommentHeader).First.WaitForAsync(new() { Timeout = StepTimeoutMs });
         var deadline = DateTime.UtcNow.AddSeconds(15);
         while (DateTime.UtcNow < deadline)
         {
-            if (EvidenceBuilder.Build(await TicketPageExtractor.CaptureAsync(Page)).CommentCountConsistent) return;
+            if (await BatchCommentsCompleteAsync(await TicketPageExtractor.CaptureAsync(Page))) return;
             await Page.WaitForTimeoutAsync(1000);
             ct.ThrowIfCancellationRequested();
         }
@@ -350,9 +424,9 @@ public sealed class PlaywrightPortalEvidenceReader : IPortalEvidenceReader
                 if (await loc.CountAsync() != 1) continue;
                 var insideComment = await loc.EvaluateAsync<bool>("el => !!el.closest('.comment-html-content, .section-header-comments')");
                 if (insideComment) continue;
-                var text = (await loc.InnerTextAsync()).Trim();
-                if (text.Length == 0) continue;
                 var tag=await loc.EvaluateAsync<string>("el => el.tagName.toLowerCase()");
+                var text=(tag is "textarea" or "input" ? await loc.InputValueAsync() : await loc.InnerTextAsync()).Trim();
+                if(text.Length==0)continue;
                 return tag is "textarea" or "input" ? await loc.InputValueAsync() : await loc.EvaluateAsync<string>("el => el.innerHTML");
             }
             catch (Exception) { /* try next candidate */ }

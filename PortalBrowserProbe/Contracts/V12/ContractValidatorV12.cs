@@ -1,11 +1,11 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace PortalBrowserProbe.Contracts.V11;
+namespace PortalBrowserProbe.Contracts.V12;
 
 /// <summary>
-/// Strict validator for schema "1.1" messages. Rejects (never coerces):
-///  - any schema_version other than "1.1" (so "1.0" messages are not accepted here, and 1.1 messages
+/// Strict validator for schema "1.2" messages. Rejects (never coerces):
+///  - any schema_version other than "1.2" (so "1.0" messages are not accepted here, and 1.1 messages
 ///    are never presented to the MAS 1.0 validators, which this probe does not touch);
 ///  - message types other than the expected one for the call site;
 ///  - wrong sender/recipient pairing; case_id / request_id that do not match the request;
@@ -13,9 +13,9 @@ namespace PortalBrowserProbe.Contracts.V11;
 ///  - unexpected JSON properties (additionalProperties = false semantics).
 /// Returns a content-free error code, never echoing message content.
 /// </summary>
-public static class ContractValidatorV11
+public static class ContractValidatorV12
 {
-    private static readonly Regex SourceRef = new(@"^SRC-(Q|\d{2}-(D|\d{2}))$", RegexOptions.CultureInvariant);
+    private static readonly Regex SourceRef = new(@"^SRC-(Q|\d{2}-(D|T|S|I\d{2}|\d{2})(-P\d{2})?)$", RegexOptions.CultureInvariant);
     private static readonly Regex IdPattern = new(@"^[A-Za-z0-9\-]{8,64}$", RegexOptions.CultureInvariant);
 
     private static readonly string[] EnvelopeProps = { "schema_version", "message_type", "case_id", "request_id", "sender", "sender_version", "recipient", "payload" };
@@ -54,7 +54,7 @@ public static class ContractValidatorV11
 
             // Any shape problem -> force BLOCK (safe default), keeping the ref present.
             var safe = d is "APPROVE" or "BLOCK" && t is not null && u is not null
-                       && Enums.Uncertainty.Contains(u) && t.Length <= V11.MaxItemTextChars
+                       && Enums.Uncertainty.Contains(u) && t.Length <= V12.MaxItemTextChars
                        && !(d == "APPROVE" && t.Trim().Length == 0) && res.Count <= 10
                        && OnlyProps(i, "source_ref", "decision", "sanitized_text", "redaction_categories", "uncertainty", "residual_concerns");
 
@@ -88,7 +88,7 @@ public static class ContractValidatorV11
             !payload.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
             return (null, "payload-field-missing");
         if (rel.ValueKind == JsonValueKind.True) return (null, "customer-releasable-must-be-false");
-        if (finding.Length > V11.MaxFindingChars || !Enums.Confidence.Contains(conf)) return (null, "payload-field-invalid");
+        if (finding.Length > V12.MaxFindingChars || !Enums.Confidence.Contains(conf)) return (null, "payload-field-invalid");
 
         var list = new List<CheckClassification>();
         var seenRefs=new HashSet<string>(StringComparer.Ordinal);
@@ -100,7 +100,7 @@ public static class ContractValidatorV11
             if(!seenRefs.Add(r)) return (null,"duplicate-checker-source");
             if (!approvedTextByRef.TryGetValue(r, out var approved)) return (null, "item-source-ref-not-approved");
             if (!Enums.Classifications.Contains(c)) return (null, "item-enum-invalid");
-            if (q.Length == 0 || q.Length > V11.MaxQuoteChars) return (null, "quote-length-invalid");
+            if (q.Length == 0 || q.Length > V12.MaxQuoteChars) return (null, "quote-length-invalid");
             // Exact-quote rule: the quote must appear verbatim (ordinal) in the approved text it cites.
             if (!approved.Contains(q, StringComparison.Ordinal)) return (null, "quote-not-in-approved-text");
             if (a.Length > 100) return (null, "applies-to-too-long");
@@ -119,7 +119,7 @@ public static class ContractValidatorV11
         var root = doc.RootElement.Clone();
         doc.Dispose();
         if (root.ValueKind != JsonValueKind.Object || !OnlyProps(root, EnvelopeProps)) { error = "envelope-shape-invalid"; return false; }
-        if (Str(root, "schema_version") != V11.SchemaVersion) { error = "schema-version-mismatch"; return false; }
+        if (Str(root, "schema_version") != V12.SchemaVersion) { error = "schema-version-mismatch"; return false; }
         if (Str(root, "message_type") != expect.MessageType) { error = "message-type-mismatch"; return false; }
         if (Str(root, "sender") != expect.Sender || Str(root, "recipient") != expect.Recipient) { error = "routing-mismatch"; return false; }
         if (Str(root, "case_id") != expect.CaseId || Str(root, "request_id") != expect.RequestId) { error = "correlation-mismatch"; return false; }
@@ -132,7 +132,7 @@ public static class ContractValidatorV11
     private static Envelope<T> Wrap<T>(Expectation e, T payload, string json)
     {
         using var doc = JsonDocument.Parse(json);
-        return new Envelope<T>(V11.SchemaVersion, e.MessageType, e.CaseId, e.RequestId, e.Sender,
+        return new Envelope<T>(V12.SchemaVersion, e.MessageType, e.CaseId, e.RequestId, e.Sender,
             doc.RootElement.GetProperty("sender_version").GetString()!, e.Recipient, payload);
     }
 

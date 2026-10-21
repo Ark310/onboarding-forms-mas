@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Privacy;
 
 namespace PortalBrowserProbe.Pipeline;
@@ -10,7 +10,7 @@ namespace PortalBrowserProbe.Pipeline;
 public static class OutputChecks
 {
     private static readonly Regex PlaceholderToken = new(
-        string.Join("|", V11.Placeholders.Select(Regex.Escape)), RegexOptions.CultureInvariant);
+        string.Join("|", V12.Placeholders.Select(Regex.Escape)), RegexOptions.CultureInvariant);
     private static readonly Regex AnyBracketToken = new(@"\[[A-Z_]{2,30}\]", RegexOptions.CultureInvariant);
     private static readonly Regex Ws = new(@"\s+", RegexOptions.CultureInvariant);
 
@@ -26,7 +26,7 @@ public static class OutputChecks
     /// </summary>
     public static bool RedactionFidelity(string input, string sanitized)
     {
-        if (AnyBracketToken.Matches(sanitized).Any(m => !V11.Placeholders.Contains(m.Value))) return false;
+        if (AnyBracketToken.Matches(sanitized).Any(m => !V12.Placeholders.Contains(m.Value))) return false;
 
         var src = Ws.Replace(input, " ").Trim();
 

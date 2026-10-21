@@ -3,30 +3,56 @@ using PortalBrowserProbe.Model;
 using PortalBrowserProbe.Pipeline;
 namespace FormsHub.Coordinator;
 
-/// <summary>One live-evidence boundary shared by browser retrieval and regression tests. Only evidence
-/// that actually passed PII + local checks + TicketChecker classification is eligible for internal CS.
-/// This never changes customer_releasable=false. Models cannot grant public disclosure permission.</summary>
 public sealed class PortalEvidenceBridge(IPiiReviewModel pii, ITicketCheckModel checker)
 {
     public async Task<JsonNode> ReviewAsync(string question,string caseId,string requestId,int tickets,
         IReadOnlyList<EvidencePipeline.TextItem> items,IReadOnlyList<string> limits,CancellationToken ct,
         Action<EvidencePipeline.PrivateFinding>? internalSink=null)
     {
+        var notes=limits.ToList();
         JsonNode Result(string status,IEnumerable<(string SourceRef,string Text)>? evidence=null) {
-            var r=TicketFinding.Create(caseId,requestId,status,evidence,limits);
-            TicketFinding.Validate(r,caseId,requestId);return r;
+            var r=TicketFinding.Create(caseId,requestId,status,evidence,notes.Distinct().Take(100));TicketFinding.Validate(r,caseId,requestId);return r;
         }
         if(items.Count==0)return Result("NO_RELEVANT_MATCH");
-        if(items.Count>59)return Result("RETRIEVAL_FAILURE");
-        EvidencePipeline.PrivateFinding? finding=null;
-        var report=await new EvidencePipeline(pii,checker).RunAsync(caseId,requestId,tickets,question,items,
-            ModelPolicyGate.ForOwnerAuthorizedPrivatePoc(),ct,x=>finding=x);
-        if(finding is null)return Result(report.ItemsBlockedLocally+report.ItemsBlockedPostReview>0?"PRIVACY_BLOCKED":"RETRIEVAL_FAILURE");
-        // Never send the unrestricted model summary to CS. CS receives only locally validated,
-        // PII-approved source text from items the Checker classified as a confirmed resolution.
-        var confirmed=finding.Items.Where(x=>x.Classification=="CONFIRMED_RESOLUTION").Take(10).ToArray();
-        internalSink?.Invoke(finding);
-        if(confirmed.Length==0)return Result("RELATED_NO_CONFIRMED_RESOLUTION");
-        return Result("INTERNAL_FINDING_AVAILABLE",confirmed.Select(x=>(x.SourceRef,x.SanitizedText)));
+        if(items.Select(x=>x.SourceRef).Distinct().Count()!=items.Count)return Result("RETRIEVAL_FAILURE");
+        var selected=new List<EvidencePipeline.PrivateFindingItem>();bool reviewed=false,blocked=false,failed=false;
+        // Pack complete tickets into bounded batches to amortize model calls without losing thread context.
+        var batches=new List<EvidencePipeline.TextItem[]>();var pending=new List<EvidencePipeline.TextItem>();int ticketCount=0;
+        foreach(var group in items.GroupBy(x=>x.SourceRef.Length>=6?x.SourceRef[..6]:"INVALID")) {
+            var ticket=group.ToArray();
+            if(ticket.Length>59){notes.Add("One ticket exceeded the review item cap and was excluded.");failed=true;continue;}
+            if(pending.Count>0&&(ticketCount>=4||pending.Count+ticket.Length>59||pending.Sum(x=>Math.Min(2000,x.RawHtmlOrText.Length))+ticket.Sum(x=>Math.Min(2000,x.RawHtmlOrText.Length))>24000)) {
+                batches.Add(pending.ToArray());pending.Clear();ticketCount=0;
+            }
+            pending.AddRange(ticket);ticketCount++;
+        }
+        if(pending.Count>0)batches.Add(pending.ToArray());
+        foreach(var batch in batches) {
+            ct.ThrowIfCancellationRequested();
+            EvidencePipeline.PrivateFinding? finding=null;
+            var report=await new EvidencePipeline(pii,checker).RunAsync(caseId,requestId,tickets,question,batch,
+                ModelPolicyGate.ForOwnerAuthorizedPrivatePoc(),ct,x=>finding=x);
+            blocked|=report.ItemsBlockedLocally+report.ItemsBlockedPostReview>0;
+            if(finding is null){failed=true;continue;}
+            reviewed=true;internalSink?.Invoke(finding);
+            if(finding.Confidence=="LOW"){notes.Add("Low-confidence ticket interpretation withheld.");continue;}
+            var useful=finding.Items.Where(x=>x.Classification is "CONFIRMED_RESOLUTION" or "FIX_REPORTED" or "ENHANCEMENT_REQUESTED" or "DEVELOPMENT_IN_PROGRESS" or "PROPOSED_WORKAROUND").ToArray();
+            if(useful.Length>0) {
+                selected.AddRange(useful);
+                // Same-ticket issue/image context accompanies the fix; unrelated items never cross.
+                selected.AddRange(finding.Items.Where(x=>x.Classification=="REPORTED_ISSUE"&&useful.Any(u=>u.SourceRef[..6]==x.SourceRef[..6])).Take(2));
+            }
+        }
+        if(blocked)notes.Add("Some text was privacy-blocked; conclusions cover only approved evidence.");
+        if(failed)notes.Add("Some ticket reviews were incomplete or failed; no exhaustive negative conclusion is supported.");
+        if(selected.Count==0)return Result(reviewed?"RELATED_NO_CONFIRMED_RESOLUTION":blocked?"PRIVACY_BLOCKED":"RETRIEVAL_FAILURE");
+        var output=Result("INTERNAL_FINDING_AVAILABLE",selected.Take(10).Select(x=>(x.SourceRef,x.SanitizedText)));
+        var ev=output["payload"]!["evidence"]!.AsArray();
+        for(int i=0;i<ev.Count;i++) {
+            ev[i]!["classification"]=selected[i].Classification;
+            ev[i]!["evidence_quote"]=selected[i].EvidenceQuote;
+            ev[i]!["kind"]=selected[i].Kind;
+        }
+        TicketFinding.Validate(output,caseId,requestId);return output;
     }
 }

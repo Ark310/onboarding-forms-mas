@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using FormsHub.Coordinator;
 using System.Text.Json;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Model;
 using PortalBrowserProbe.Pipeline;
 int failed=0;
@@ -53,6 +53,39 @@ var tooMany=await bridge.ReviewAsync("How was export resolved?",cid,rid,5,Enumer
 Check("over-budget evidence does not reach models",tooMany["payload"]!["status"]!.GetValue<string>()=="RETRIEVAL_FAILURE");
 Check("literal search phrase is bounded",PortalFallback.SearchPhrase("How do I fix form export mapping permissions?").Split(' ').Length<=2);
 
+// Search regression: the old heuristic drops the distinctive feature and error context.
+Check("ID verification query preserves the feature",PortalFallback.SearchPhrase("Wondering if there is a way to track ID verification links?").Contains("verification"));
+Check("workflow query preserves the operation",PortalFallback.SearchPhrase("There was a problem processing your request on submitted forms moving to next workflow").Contains("workflow"));
+var enhancement=await new PortalEvidenceBridge(safePii,new EnhancementStub()).ReviewAsync("Can ID verification links be tracked?",cid,rid,1,[new("SRC-01-01","COMMENT","Enhancement requested: track ID verification links. No development commitment recorded.")],[],CancellationToken.None);
+Check("enhancement evidence reaches CS without a resolution",enhancement["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
+
+
+Check("enhancement classification survives the CS boundary",enhancement["payload"]!["evidence"]![0]!["classification"]!.GetValue<string>()=="ENHANCEMENT_REQUESTED");
+Check("query plan tries short fallback variants",PortalSearchPlan.Build("track ID verification links sent to customers").Contains("vouched")&&PortalSearchPlan.Build("track ID verification links sent to customers").All(x=>x.Split(' ').Length<=3));
+Check("candidate ranking favors workflow context",PortalSearchPlan.Score("submitted forms workflow error","submitted forms workflow")>PortalSearchPlan.Score("submitted forms workflow error","unrelated email login"));
+var many=Enumerable.Range(1,20).SelectMany(t=>Enumerable.Range(1,4).Select(i=>new EvidencePipeline.TextItem($"SRC-{t:00}-{i:00}","COMMENT","Resolved by applying form mapping. Tester confirmed export works."))).ToArray();
+var large=await bridge.ReviewAsync("How was export resolved?",cid,rid,20,many,[],CancellationToken.None);
+Check("eighty evidence items are reviewed in bounded batches",large["payload"]!["status"]!.GetValue<string>()=="INTERNAL_FINDING_AVAILABLE");
+var visual=JsonNode.Parse("""{"schema_version":"1.2","message_type":"IMAGE_REVIEW_RESULT","case_id":"CASE-12345678","request_id":"image-test","sender":"PiiReview","sender_version":"0.5.2","recipient":"PortalAdapter","payload":{"source_ref":"SRC-01-I01","decision":"APPROVE","uncertainty":"LOW","observed_text":"There was a problem processing your request","residual_concerns":[]}}""")!;
+Check("structured image error accepted for subsequent PII review",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is not null);
+visual["payload"]!["uncertainty"]="HIGH";
+Check("uncertain image transcription is withheld",ScreenshotReview.Validate(visual.ToJsonString(),cid,"image-test","SRC-01-I01") is null);
+visual["payload"]!["uncertainty"]="LOW";
+Check("image correlation mismatch is rejected",ScreenshotReview.Validate(visual.ToJsonString(),cid,"different","SRC-01-I01") is null);
+Check("image read explicitly enabled only for known download GET",PortalBrowserProbe.Browser.RequestPolicy.Evaluate("GET","https://support-api.contoso.example/api/BugPosts/123/download",false,true).Verdict==PortalBrowserProbe.Browser.RequestPolicy.Verdict.Allow);
+Check("image download POST remains blocked",PortalBrowserProbe.Browser.RequestPolicy.Evaluate("POST","https://support-api.contoso.example/api/BugPosts/123/download",false,true).Verdict==PortalBrowserProbe.Browser.RequestPolicy.Verdict.Block);
+Check("foreign image origin remains blocked",PortalBrowserProbe.Browser.RequestPolicy.Evaluate("GET","https://other.example/api/BugPosts/123/download",false,true).Verdict==PortalBrowserProbe.Browser.RequestPolicy.Verdict.Block);
+
+var thread=await new PortalEvidenceBridge(safePii,new ThreadChecker()).ReviewAsync("Error moving submitted forms to next workflow",cid,rid,1,[new("SRC-01-I01","IMAGE_OBSERVATION","There was a problem processing your request"),new("SRC-01-01","COMMENT","Development reports the workflow defect fixed. Deployment is not confirmed.")],[],CancellationToken.None);
+Check("image and fix reply retain their same-ticket evidence",thread["payload"]!["evidence"]!.AsArray().Any(x=>x!["kind"]!.GetValue<string>()=="IMAGE_OBSERVATION")&&thread["payload"]!["evidence"]!.AsArray().Any(x=>x!["classification"]!.GetValue<string>()=="FIX_REPORTED"));
+Check("reported fix is not promoted to confirmed resolution",!thread.ToJsonString().Contains("CONFIRMED_RESOLUTION"));
+var extra=preview.DeepClone();extra["unexpected"]="x";
+Rejects("unknown finding envelope fields rejected",()=>TicketFinding.Validate(extra,cid,rid));
+
+var longParts=EvidenceChunker.Prepare("SRC-01-01","COMMENT",string.Concat(Enumerable.Repeat("The workflow investigation continues. ",100))+"Developer reports the defect fixed.",new List<string>());
+Check("long comment retains final fix in bounded parts",longParts.Count>1&&longParts.All(x=>x.RawHtmlOrText.Length<=2000)&&longParts.Last().RawHtmlOrText.Contains("defect fixed"));
+Check("chunk references satisfy review contract",longParts.All(x=>ContractValidatorV12.IsValidSourceRef(x.SourceRef)));
+Check("SVG is not a permitted downloaded raster",!PortalBrowserProbe.Browser.RequestPolicy.IsRasterImage(System.Text.Encoding.UTF8.GetBytes("<svg onload='x'/>")));
 // Regression: supported KB content must survive final CS summarisation and retain one source list.
 var kbPresentation=JsonNode.Parse("""
 {"payload":{"decision":"ANSWER_SUPPORTED","answer":"## Add a team\n\n1. Open **Manage Teams**.\n2. Enter the optional description.\n3. Set permissions, then **Save**.\n\nSource: https://docs.contoso.example/docs/teams","limitations":["Granular permission options are not documented."],"sources":[{"title":"Manage Teams","url":"https://docs.contoso.example/docs/teams"},{"title":"Manage Teams","url":"https://docs.contoso.example/docs/teams"}]}}
@@ -76,6 +109,7 @@ try {
  if(process.env.OPENAI_API_KEY||process.env.CODEX_API_KEY)process.exit(22);
  if(args[0]==='login'){console.log('Logged in using ChatGPT');process.exit(0);}
  let text='';process.stdin.on('data',x=>text+=x);process.stdin.on('end',()=>{
+ if(args.includes('--image')){const p=args[args.indexOf('--image')+1];if(!fs.existsSync(p)||fs.readFileSync(p)[0]!==137||!args.includes('--'))process.exit(24);}
  if(!args.includes('forced_login_method="chatgpt"')||!args.includes('--ephemeral'))process.exit(23);
  fs.writeFileSync(args[args.indexOf('--output-last-message')+1],JSON.stringify({ack:'OK'}));
  });
@@ -86,6 +120,9 @@ try {
  var outcome=await runner.RunAsync("invented input only","{}",ModelPolicyGate.ForSyntheticFixtures(),CancellationToken.None);
  Check("private subprocess round-trip returns checked exit/output",outcome.Ok&&outcome.LastMessageJson=="{\"ack\":\"OK\"}");
  Check("private subprocess cleanup result is reported",outcome.CleanupWarning is null);
+ var imageOutcome=await runner.RunAsync("invented image input only","{}",ModelPolicyGate.ForSyntheticFixtures(),CancellationToken.None,new byte[]{137,80,78,71,13,10,26,10});
+ Check("private image attachment reaches child and is cleaned",imageOutcome.Ok&&imageOutcome.CleanupWarning is null);
+
  var gateBlocked=await runner.RunAsync("invented input only","{}",ModelPolicyGate.ForLiveText(),CancellationToken.None);
  Check("legacy probe live gate remains disabled",!gateBlocked.Ok&&gateBlocked.ErrorCode=="policy-blocked");
 }finally{Directory.Delete(temp,true);}
@@ -96,7 +133,7 @@ sealed class ReviewStub(bool block,bool duplicate):IPiiReviewModel
  public Task<(string? Json,string Error)> ReviewAsync(Envelope<PiiReviewRequestPayload> request,ModelPolicyGate.Status gate,CancellationToken ct) {
   var items=request.Payload.Items.Select(x=>new PiiReviewDecision(x.SourceRef,block?"BLOCK":"APPROVE",x.Text.Replace("Zelda Quillfeather","[PERSON]"),[],"LOW",[])).ToList();
   if(duplicate)items.Add(items.Last());
-  return Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<PiiReviewResultPayload>("1.1","PII_REVIEW_RESULT",request.CaseId,request.RequestId,"PiiReview","test","PortalEvidencePipeline",new(items))),""));
+  return Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<PiiReviewResultPayload>("1.2","PII_REVIEW_RESULT",request.CaseId,request.RequestId,"PiiReview","test","PortalEvidencePipeline",new(items))),""));
  }
 }
 sealed class CheckerStub(bool fabricate):ITicketCheckModel
@@ -105,6 +142,14 @@ sealed class CheckerStub(bool fabricate):ITicketCheckModel
  public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> request,ModelPolicyGate.Status gate,CancellationToken ct) {
   Calls++;LastInput=JsonSerializer.Serialize(request);
   var items=request.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,x.Text.StartsWith("Resolved")?"CONFIRMED_RESOLUTION":"REPORTED_ISSUE",fabricate?"invented nonexistent quote":x.Text[..Math.Min(100,x.Text.Length)],"UNKNOWN")).ToArray();
-  return Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.1","TICKET_CHECK_RESULT",request.CaseId,request.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(items,"Internal result","HIGH",false))),""));
+  return Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",request.CaseId,request.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(items,"Internal result","HIGH",false))),""));
  }
+}
+
+sealed class EnhancementStub:ITicketCheckModel {
+ public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct)=>Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",r.CaseId,r.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(r.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,"ENHANCEMENT_REQUESTED","Enhancement requested: track ID verification links.","UNKNOWN")).ToArray(),"Requested only","HIGH",false))),""));
+}
+
+sealed class ThreadChecker:ITicketCheckModel {
+ public Task<(string? Json,string Error)> CheckAsync(Envelope<TicketCheckRequestPayload> r,ModelPolicyGate.Status g,CancellationToken ct)=>Task.FromResult<(string?,string)>((JsonSerializer.Serialize(new Envelope<TicketCheckResultPayload>("1.2","TICKET_CHECK_RESULT",r.CaseId,r.RequestId,"TicketChecker","test","PortalEvidencePipeline",new(r.Payload.Items.Select(x=>new CheckClassification(x.SourceRef,x.Kind=="IMAGE_OBSERVATION"?"REPORTED_ISSUE":"FIX_REPORTED",x.Text,"UNKNOWN")).ToArray(),"Historical report; deployment unconfirmed","HIGH",false))),""));
 }

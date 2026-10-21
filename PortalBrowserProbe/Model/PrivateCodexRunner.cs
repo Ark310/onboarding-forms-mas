@@ -83,7 +83,7 @@ public sealed class PrivateCodexRunner
 
     /// <summary>Prompt/output stays out of ordinary logs. Every exit path stops the owned process
     /// before cleanup; cleanup failure is returned rather than lost in a finally-after-return.</summary>
-    public async Task<RunOutcome> RunAsync(string prompt,string outputSchemaJson,ModelPolicyGate.Status gate,CancellationToken ct)
+    public async Task<RunOutcome> RunAsync(string prompt,string outputSchemaJson,ModelPolicyGate.Status gate,CancellationToken ct, byte[]? imagePng=null)
     {
         if(!gate.LiveTextAllowed)return new(false,"policy-blocked",null,null);
         string? root=null;Process? proc=null;RunOutcome outcome=new(false,"not-started",null,null);
@@ -101,6 +101,12 @@ public sealed class PrivateCodexRunner
                 "-c","forced_login_method=\"chatgpt\"","-c","model_reasoning_effort=\"medium\"",
                 "-c","features.shell_tool=false","-c","features.apps=false","-c","web_search=\"disabled\"",
                 "--output-schema",schemaPath,"--output-last-message",outPath,"-"})psi.ArgumentList.Add(a);
+            if(imagePng is not null) {
+                if(imagePng.Length is <8 or >8_000_000 || !imagePng.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}))throw new InvalidDataException("image-format");
+                var imagePath=Path.Combine(root,"image.png");await File.WriteAllBytesAsync(imagePath,imagePng,ct);
+                psi.ArgumentList.RemoveAt(psi.ArgumentList.Count-1);
+                psi.ArgumentList.Add("--image");psi.ArgumentList.Add(imagePath);psi.ArgumentList.Add("--");psi.ArgumentList.Add("-");
+            }
             psi.Environment["CODEX_HOME"]=_opts.CodexHome;
             proc=new Process{StartInfo=psi};
             proc.OutputDataReceived+=(_,_)=>{};proc.ErrorDataReceived+=(_,_)=>{};

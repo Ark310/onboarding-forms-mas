@@ -1,0 +1,76 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "message_type",
+    "case_id",
+    "request_id",
+    "sender",
+    "sender_version",
+    "recipient",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.2"
+    },
+    "message_type": {
+      "const": "IMAGE_REVIEW_RESULT"
+    },
+    "case_id": {
+      "type": "string"
+    },
+    "request_id": {
+      "type": "string"
+    },
+    "sender": {
+      "const": "PiiReview"
+    },
+    "sender_version": {
+      "const": "0.5.2"
+    },
+    "recipient": {
+      "const": "PortalAdapter"
+    },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_ref",
+        "decision",
+        "uncertainty",
+        "observed_text",
+        "residual_concerns"
+      ],
+      "properties": {
+        "source_ref": {
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "APPROVE",
+            "BLOCK"
+          ]
+        },
+        "uncertainty": {
+          "enum": [
+            "LOW",
+            "MEDIUM",
+            "HIGH"
+          ]
+        },
+        "observed_text": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "residual_concerns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 
 namespace PortalBrowserProbe.Model;
 
@@ -6,7 +6,7 @@ namespace PortalBrowserProbe.Model;
 /// The two model stages, abstracted so the pipeline is identical for the synthetic fixture model and
 /// the (currently policy-blocked) Codex-backed model. Implementations receive already-built request
 /// envelopes and return the raw JSON string the model produced; the pipeline validates that JSON with
-/// ContractValidatorV11 before trusting any field.
+/// ContractValidatorV12 before trusting any field.
 /// </summary>
 public interface IPiiReviewModel
 {

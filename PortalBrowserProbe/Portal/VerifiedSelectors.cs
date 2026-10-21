@@ -51,6 +51,7 @@ internal static class VerifiedSelectors
     // pre-verified from discovery; runtime verification decides. This is NOT whole-page scraping.
     public static readonly IReadOnlyList<string> DescriptionCandidateSelectors = new[]
     {
+        "app-dynamic-ticket-edit [formcontrolname=\"bg_long_desc\"]", // public frontend databaseName DESCRIPTION
         "app-dynamic-ticket-edit [formcontrolname=\"description\"]",
         "app-dynamic-ticket-edit [data-field=\"description\"]",
         "app-dynamic-ticket-edit .ticket-description .ql-editor",

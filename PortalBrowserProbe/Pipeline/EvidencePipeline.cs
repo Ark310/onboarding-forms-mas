@@ -1,4 +1,4 @@
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Model;
 
 namespace PortalBrowserProbe.Pipeline;
@@ -39,7 +39,7 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
 
     /// <summary>One eligible finding with its approved sanitized text. Written ONLY to a private,
     /// internal-labelled artifact by the caller; never placed in a BatchReport, console or log.</summary>
-    public sealed record PrivateFindingItem(string SourceRef, string Kind, string Classification, string AppliesTo, string SanitizedText);
+    public sealed record PrivateFindingItem(string SourceRef, string Kind, string Classification, string AppliesTo, string SanitizedText, string EvidenceQuote = "");
     public sealed record PrivateFinding(string CaseId, string ApprovedQuestion, string InternalFinding, string Confidence, IReadOnlyList<PrivateFindingItem> Items);
 
     public async Task<BatchReport> RunAsync(
@@ -81,8 +81,8 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
         var caseOk = IsId(caseId) && IsId(requestId);
         if (!caseOk) return Fail(caseId, ticketsInspected, reports, gate, BlockReason.ContractInvalid);
 
-        var reviewReq = new Envelope<PiiReviewRequestPayload>(V11.SchemaVersion, V11.PiiReviewRequest, caseId, requestId,
-            V11.Pipeline, "0.1.0", V11.PiiReviewer, new PiiReviewRequestPayload(reviewInputs));
+        var reviewReq = new Envelope<PiiReviewRequestPayload>(V12.SchemaVersion, V12.PiiReviewRequest, caseId, requestId,
+            V12.Pipeline, "0.1.0", V12.PiiReviewer, new PiiReviewRequestPayload(reviewInputs));
 
         var (reviewJson, reviewErr) = await pii.ReviewAsync(reviewReq, gate, ct);
         if (reviewJson is null)
@@ -94,8 +94,8 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
             return Summarize(caseId, ticketsInspected, reports, null, null, gate);
         }
 
-        var expect = new ContractValidatorV11.Expectation(V11.PiiReviewResult, V11.PiiReviewer, V11.Pipeline, caseId, requestId);
-        var (reviewMsg, vErr) = ContractValidatorV11.ParsePiiReviewResult(reviewJson, expect, reviewInputByRef.Keys.ToHashSet());
+        var expect = new ContractValidatorV12.Expectation(V12.PiiReviewResult, V12.PiiReviewer, V12.Pipeline, caseId, requestId);
+        var (reviewMsg, vErr) = ContractValidatorV12.ParsePiiReviewResult(reviewJson, expect, reviewInputByRef.Keys.ToHashSet());
         if (reviewMsg is null)
         {
             foreach (var r in reviewInputs.Where(r => r.SourceRef != "SRC-Q"))
@@ -132,8 +132,8 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
             return Summarize(caseId, ticketsInspected, reports, null, null, gate);
 
         // ---- Ticket Checker ---------------------------------------------------------------------
-        var checkReq = new Envelope<TicketCheckRequestPayload>(V11.SchemaVersion, V11.TicketCheckRequest, caseId, requestId,
-            V11.Pipeline, "0.1.0", V11.TicketChecker, new TicketCheckRequestPayload(approvedQuestion, approved));
+        var checkReq = new Envelope<TicketCheckRequestPayload>(V12.SchemaVersion, V12.TicketCheckRequest, caseId, requestId,
+            V12.Pipeline, "0.1.0", V12.TicketChecker, new TicketCheckRequestPayload(approvedQuestion, approved));
 
         var (checkJson, _) = await checker.CheckAsync(checkReq, gate, ct);
         if (checkJson is null)
@@ -143,8 +143,8 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
             return Summarize(caseId, ticketsInspected, reports, null, null, gate);
         }
 
-        var checkExpect = new ContractValidatorV11.Expectation(V11.TicketCheckResult, V11.TicketChecker, V11.Pipeline, caseId, requestId);
-        var (checkMsg, _) = ContractValidatorV11.ParseTicketCheckResult(checkJson, checkExpect, approvedTextByRef);
+        var checkExpect = new ContractValidatorV12.Expectation(V12.TicketCheckResult, V12.TicketChecker, V12.Pipeline, caseId, requestId);
+        var (checkMsg, _) = ContractValidatorV12.ParseTicketCheckResult(checkJson, checkExpect, approvedTextByRef);
         if (checkMsg is null)
         {
             foreach (var a in approved)
@@ -160,7 +160,7 @@ public sealed class EvidencePipeline(IPiiReviewModel pii, ITicketCheckModel chec
             reports.Add(new ItemReport(a.SourceRef, a.Kind, ItemOutcome.EligibleForReview, BlockReason.None,
                 cls?.Classification, cls?.AppliesTo, "UNKNOWN"));
             // Private sink carries the approved sanitized text for the internal tester view only.
-            findingItems.Add(new PrivateFindingItem(a.SourceRef, a.Kind, cls?.Classification ?? "OTHER", cls?.AppliesTo ?? "UNKNOWN", a.Text));
+            findingItems.Add(new PrivateFindingItem(a.SourceRef, a.Kind, cls?.Classification ?? "OTHER", cls?.AppliesTo ?? "UNKNOWN", a.Text, cls?.EvidenceQuote ?? ""));
         }
 
         // The private finding (with sanitized text) is handed to the caller's sink only, never to the report.

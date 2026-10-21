@@ -1,0 +1,64 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json.Nodes;
+namespace FormsHub.Coordinator;
+
+/// <summary>Same-user local pipe, JSON only. Portal process owns browser and private models.</summary>
+public sealed class PortalProcess : IAsyncDisposable
+{
+    private const string Pipe="FormsHubMAS-Portal-052";
+    public async Task StartAsync(CancellationToken ct) {
+        Console.WriteLine("Connecting to Portal Activity window; complete login there if prompted...");
+        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.2",["type"]="HEALTH"},ct);
+        if(r["status"]?.GetValue<string>()!="READY")throw new InvalidOperationException("Portal worker is not ready.");
+    }
+    public async Task<JsonNode> LookupAsync(JsonNode kb,string caseId,string requestId,CancellationToken ct) {
+        Console.WriteLine("  Checking historical support records...");
+        var r=await ExchangeAsync(new JsonObject{["version"]="0.5.2",["type"]="LOOKUP",["case_id"]=caseId,["request_id"]=requestId,["question"]=kb["payload"]!["normalized_question"]!.DeepClone()},ct);
+        TicketFinding.Validate(r,caseId,requestId);return r;
+    }
+    private static async Task<JsonNode> ExchangeAsync(JsonNode request,CancellationToken ct) {
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);timeout.CancelAfter(TimeSpan.FromMinutes(40));
+        using var pipe=new NamedPipeClientStream(".",Pipe,PipeDirection.InOut,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+        await pipe.ConnectAsync(600000,timeout.Token);
+        await WriteAsync(pipe,request,timeout.Token);return await ReadAsync(pipe,timeout.Token);
+    }
+    public static async Task<int> RunWorkerAsync(Settings settings,CancellationToken ct) {
+        Console.Title="FormsHub v0.5.2 - Portal Activity";
+        // Bind first: a second worker cannot open the same browser profile.
+        using var server=new NamedPipeServerStream(Pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+        await using var portal=new PortalFallback(settings);await portal.StartAsync(ct);
+        Console.WriteLine("Portal worker READY. Leave this window open. Ctrl+C stops it.");
+        while(!ct.IsCancellationRequested) {
+            await server.WaitForConnectionAsync(ct);
+            try {
+                var r=await ReadAsync(server,ct);JsonNode response;
+                if(r["version"]?.GetValue<string>()!="0.5.2")throw new InvalidDataException();
+                if(r["type"]?.GetValue<string>()=="HEALTH"&&r.AsObject().Count==2)response=new JsonObject{["status"]="READY"};
+                else {
+                    if(r["type"]?.GetValue<string>()!="LOOKUP"||r.AsObject().Count!=5)throw new InvalidDataException();
+                    var cid=r["case_id"]!.GetValue<string>();var rid=r["request_id"]!.GetValue<string>();var q=r["question"]!.GetValue<string>();
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(cid,@"^[A-Za-z0-9-]{8,64}$")||!System.Text.RegularExpressions.Regex.IsMatch(rid,@"^[A-Za-z0-9-]{8,64}$")||q.Length is <1 or >4000)throw new InvalidDataException();
+                    var kb=new JsonObject{["payload"]=new JsonObject{["normalized_question"]=q}};
+                    using var budget=CancellationTokenSource.CreateLinkedTokenSource(ct);budget.CancelAfter(TimeSpan.FromMinutes(10));
+                    try {response=await portal.LookupAsync(kb,cid,rid,budget.Token);}
+                    catch(OperationCanceledException) when(!ct.IsCancellationRequested) {response=TicketFinding.Create(cid,rid,"RETRIEVAL_FAILURE",limitations:["Portal lookup reached its ten-minute budget. No negative match conclusion is supported."]);}
+
+                }
+                await WriteAsync(server,response,ct);
+            }catch(OperationCanceledException){throw;}
+             catch{Console.WriteLine("Portal request failed; no unreviewed content released.");}
+            finally{if(server.IsConnected)server.Disconnect();}
+        }
+        return 0;
+    }
+    private static async Task WriteAsync(Stream s,JsonNode node,CancellationToken ct) {
+        var bytes=Encoding.UTF8.GetBytes(node.ToJsonString());if(bytes.Length>100000)throw new InvalidDataException();
+        await s.WriteAsync(BitConverter.GetBytes(bytes.Length),ct);await s.WriteAsync(bytes,ct);await s.FlushAsync(ct);
+    }
+    private static async Task<JsonNode> ReadAsync(Stream s,CancellationToken ct) {
+        var size=new byte[4];await s.ReadExactlyAsync(size,ct);int n=BitConverter.ToInt32(size);if(n is <2 or >100000)throw new InvalidDataException();
+        var bytes=new byte[n];await s.ReadExactlyAsync(bytes,ct);return JsonNode.Parse(bytes)??throw new InvalidDataException();
+    }
+    public ValueTask DisposeAsync()=>ValueTask.CompletedTask;
+}

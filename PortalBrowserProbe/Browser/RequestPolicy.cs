@@ -69,7 +69,7 @@ public static class RequestPolicy
     private static readonly Regex Digits = new(@"\d+", RegexOptions.CultureInvariant);
 
     /// <param name="isDocumentNavigation">True for top-level page navigations (Playwright: IsNavigationRequest / resourceType document).</param>
-    public static Decision Evaluate(string method, string url, bool isDocumentNavigation)
+    public static Decision Evaluate(string method, string url, bool isDocumentNavigation, bool imageReadEnabled = false)
     {
         method = method.ToUpperInvariant();
 
@@ -88,6 +88,7 @@ public static class RequestPolicy
         if (origin == ApiOrigin)
         {
             if (isDocumentNavigation) return Block("api-origin-navigation", template);
+            if(imageReadEnabled && method=="GET" && Regex.IsMatch(uri.AbsolutePath,@"^/api/BugPosts/\d+/download$",Opts))return new(Verdict.Allow,"image-read",template);
             foreach (var rule in ApiRules)
                 if (rule.Method == method && rule.Path.IsMatch(uri.AbsolutePath))
                     return new(Verdict.Allow, rule.Evidence, template);
@@ -112,6 +113,12 @@ public static class RequestPolicy
     }
 
     /// <summary>Returns the approved origin string only for an exact match: https, exact host, port 443, no user-info.</summary>
+    public static bool IsRasterImage(ReadOnlySpan<byte> b) =>
+        (b.Length>=8 && b[..8].SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})) ||
+        (b.Length>=3 && b[0]==255 && b[1]==216 && b[2]==255) ||
+        (b.Length>=6 && (b[..6].SequenceEqual("GIF87a"u8)||b[..6].SequenceEqual("GIF89a"u8))) ||
+        (b.Length>=12 && b[..4].SequenceEqual("RIFF"u8)&&b.Slice(8,4).SequenceEqual("WEBP"u8));
+
     private static string? ExactOrigin(Uri uri)
     {
         if (uri.Scheme != Uri.UriSchemeHttps || uri.Port != 443 || !string.IsNullOrEmpty(uri.UserInfo)) return null;

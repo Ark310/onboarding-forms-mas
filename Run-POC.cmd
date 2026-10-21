@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo FormsHub v0.5.1 - LIVE private internal POC
+echo FormsHub v0.5.2 - LIVE private internal POC
 echo Close the old connector and support windows before starting.
 echo.
 powershell.exe -NoProfile -Command "$amlSocket = New-Object System.Net.Sockets.TcpClient; try { if ($amlSocket.ConnectAsync('127.0.0.1',5080).Wait(500)) { exit 0 }; exit 1 } catch { exit 1 } finally { $amlSocket.Dispose() }"
@@ -25,11 +25,12 @@ if errorlevel 1 (
   exit /b 1
  )
 )
-start "FormsHub v0.5.1 KB Connector" "%ComSpec%" /k call "%~dp0Start-Connector.cmd"
+start "FormsHub v0.5.2 KB Connector" "%ComSpec%" /k call "%~dp0Start-Connector.cmd"
 powershell.exe -NoProfile -Command "for ($amlTry=0; $amlTry -lt 30; $amlTry++) { try { $amlHealth=Invoke-RestMethod 'http://127.0.0.1:5080/health' -TimeoutSec 2; if ($amlHealth.status -eq 'RUNNING' -and $amlHealth.key_configured) { exit 0 } } catch {}; Start-Sleep -Seconds 1 }; exit 1"
 if errorlevel 1 (
  echo Connector is not ready. Check its window. The existing ReadMe user secret is reused; do not paste keys into chat.
  pause
  exit /b 1
 )
+start "FormsHub v0.5.2 Portal Activity" "%ComSpec%" /k call "%~dp0Start-Portal.cmd"
 call Start-Support.cmd

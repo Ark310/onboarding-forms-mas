@@ -1,9 +1,9 @@
 using System.Text.Json.Serialization;
 
-namespace PortalBrowserProbe.Contracts.V11;
+namespace PortalBrowserProbe.Contracts.V12;
 
 // ---------------------------------------------------------------------------------------------
-// Schema "1.1" contracts for the PII Review and Ticket Checker stages.
+// Schema "1.2" contracts for the PII Review and Ticket Checker stages.
 // The MAS "1.0" contracts (KB_REQUEST, KB_RESPONSE, TICKET_CREATION_REQUEST) are untouched and live
 // only in FormsHub_MAS_v0.3. These 1.1 types are separate on purpose: a 1.0 validator must never
 // accept them, and the 1.1 validator accepts only the four message types defined here.
@@ -11,9 +11,9 @@ namespace PortalBrowserProbe.Contracts.V11;
 // sender_version, recipient, payload.
 // ---------------------------------------------------------------------------------------------
 
-public static class V11
+public static class V12
 {
-    public const string SchemaVersion = "1.1";
+    public const string SchemaVersion = "1.2";
 
     public const string PiiReviewRequest = "PII_REVIEW_REQUEST";
     public const string PiiReviewResult = "PII_REVIEW_RESULT";
@@ -96,7 +96,7 @@ public static class Enums
 {
     public static readonly HashSet<string> Decisions = new(StringComparer.Ordinal) { "APPROVE", "BLOCK" };
     public static readonly HashSet<string> Uncertainty = new(StringComparer.Ordinal) { "LOW", "MEDIUM", "HIGH" };
-    public static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "DESCRIPTION", "COMMENT", "QUESTION" };
+    public static readonly HashSet<string> Kinds = new(StringComparer.Ordinal) { "DESCRIPTION", "COMMENT", "QUESTION", "IMAGE_OBSERVATION", "TITLE", "STATUS" };
     public static readonly HashSet<string> RedactionCategories = new(StringComparer.Ordinal)
     {
         "PERSON_NAME", "ORG_NAME", "CONTACT", "ADDRESS", "ACCOUNT_ID", "CREDENTIAL",
@@ -104,7 +104,7 @@ public static class Enums
     };
     public static readonly HashSet<string> Classifications = new(StringComparer.Ordinal)
     {
-        "REPORTED_ISSUE", "SUSPECTED_CAUSE", "PROPOSED_WORKAROUND", "CONFIRMED_RESOLUTION", "OTHER"
+        "REPORTED_ISSUE", "SUSPECTED_CAUSE", "PROPOSED_WORKAROUND", "CONFIRMED_RESOLUTION", "ENHANCEMENT_REQUESTED", "DEVELOPMENT_IN_PROGRESS", "FIX_REPORTED", "OTHER"
     };
     public static readonly HashSet<string> Confidence = new(StringComparer.Ordinal) { "LOW", "MEDIUM", "HIGH" };
 }

@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Privacy;
 
 namespace PortalBrowserProbe.Pipeline;
@@ -77,7 +77,7 @@ public static class LocalPrefilter
         new(@"-----BEGIN", O, T)
     };
 
-    public static PrefilteredItem Run(string sourceRef, string kind, string rawHtmlOrText)
+    public static PrefilteredItem Run(string sourceRef, string kind, string rawHtmlOrText, int maxTextChars = V12.MaxItemTextChars)
     {
         var (text, _) = LocalPrivacyFilter.StripHtml(rawHtmlOrText);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -99,7 +99,7 @@ public static class LocalPrefilter
         BlockReason reason =
             ResidualSecret.Any(r => r.IsMatch(text)) ? BlockReason.SuspectedUnresolvedSecret :
             LocalPrivacyFilter.Detect(text).PromptInstructionIndicators > 0 ? BlockReason.PromptInstructionText :
-            text.Length > V11.MaxItemTextChars ? BlockReason.ExceedsLengthBound :
+            text.Length > maxTextChars ? BlockReason.ExceedsLengthBound :
             BlockReason.None;
 
         return reason == BlockReason.None
@@ -123,5 +123,5 @@ public static class LocalPrefilter
     }
 
     private static bool IsOnlyPlaceholders(string text) =>
-        Regex.Replace(text, string.Join("|", V11.Placeholders.Select(Regex.Escape)), "").Trim().Length == 0;
+        Regex.Replace(text, string.Join("|", V12.Placeholders.Select(Regex.Escape)), "").Trim().Length == 0;
 }

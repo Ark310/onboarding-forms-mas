@@ -1,5 +1,5 @@
 using System.Text.Json;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Model;
 using PortalBrowserProbe.Pipeline;
 using PortalBrowserProbe.Validation;

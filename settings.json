@@ -2,5 +2,9 @@
   "Model": "gpt-5.6-sol",
   "CodexJsPath": "",
   "NodePath": "node.exe",
-  "TimeoutSeconds": 180
+  "TimeoutSeconds": 180,
+  "PortalMaxTickets": 30,
+  "PortalMaxQueries": 6,
+  "PortalPagesPerQuery": 3,
+  "PortalMaxImages": 12
 }

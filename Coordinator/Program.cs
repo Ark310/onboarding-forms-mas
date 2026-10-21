@@ -8,7 +8,7 @@ string FindRoot() {
     foreach(var origin in new[]{Directory.GetCurrentDirectory(),AppContext.BaseDirectory})
         for(var dir=new DirectoryInfo(origin);dir is not null;dir=dir.Parent)
             if(File.Exists(Path.Combine(dir.FullName,"settings.json")) && Directory.Exists(Path.Combine(dir.FullName,"Shared"))) return dir.FullName;
-    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5.1 folder.");
+    throw new InvalidOperationException("Start from the extracted FormsHub_MAS_v0.5.2 folder.");
 }
 try {
     string root=FindRoot();
@@ -16,6 +16,11 @@ try {
     string portalMode=args.SkipWhile(x=>x!="--portal").Skip(1).FirstOrDefault()??"live";
     if(portalMode is not ("off" or "live"))throw new InvalidOperationException("Use --portal live|off. Runtime sources are live only.");
     var settings=JsonSerializer.Deserialize<Settings>(File.ReadAllText(Path.Combine(root,"settings.json")),new JsonSerializerOptions{PropertyNameCaseInsensitive=true}) ?? new Settings();
+    if(args.Contains("--portal-worker")) {
+        using var workerStop=new CancellationTokenSource();
+        Console.CancelKeyPress+=(_,e)=>{e.Cancel=true;workerStop.Cancel();};
+        try{return await PortalProcess.RunWorkerAsync(settings,workerStop.Token);}catch(OperationCanceledException){return 0;}
+    }
     var client=new CodexClient(root,settings);
     await client.Doctor();
     using var http=new HttpClient{Timeout=TimeSpan.FromSeconds(10)};
@@ -24,7 +29,7 @@ try {
     if(health["status"]?.GetValue<string>()!="RUNNING" || health["key_configured"]?.GetValue<bool>()!=true) throw new InvalidOperationException("Connector not ready or ReadMe key missing. Start the connector and check /health.");
     Console.WriteLine("Connector health: OK (live ReadMe authorization is checked by retrieval, not health).");
     if(args.Contains("--doctor")) return 0;
-    await using var portal=new PortalFallback(settings);
+    await using var portal=new PortalProcess();
     if(portalMode=="live") { await portal.StartAsync(CancellationToken.None); }
     if(args.Contains("--portal-check")) return 0;
     if(portalMode=="live")Console.WriteLine("LIVE INTERNAL POC: KB -> portal -> PII Review -> TicketChecker -> internal support response. Portal is ready; saved login is reused while valid. This is not an externally published customer service.");

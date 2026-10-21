@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using PortalBrowserProbe.Contracts.V11;
+using PortalBrowserProbe.Contracts.V12;
 using PortalBrowserProbe.Model;
 
 namespace PortalBrowserProbe.SelfTest;
@@ -63,7 +63,7 @@ public sealed class SyntheticPiiReviewModel : IPiiReviewModel
     internal static string Envelope(dynamic req, string type, string sender, string recipient, object payload) =>
         JsonSerializer.Serialize(new Dictionary<string, object>
         {
-            ["schema_version"] = "1.1", ["message_type"] = type, ["case_id"] = (string)req.CaseId,
+            ["schema_version"] = "1.2", ["message_type"] = type, ["case_id"] = (string)req.CaseId,
             ["request_id"] = (string)req.RequestId, ["sender"] = sender, ["sender_version"] = "synthetic",
             ["recipient"] = recipient, ["payload"] = payload
         });

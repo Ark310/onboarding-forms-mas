@@ -1,89 +1,81 @@
-# FormsHub MAS v0.5.1 — LIVE internal POC
+# FormsHub MAS v0.5.2 — live internal POC
 
-This release connects the coordinator to the portal. It does not substitute invented tickets or a demo data source when you run it.
+This is a complete source package. Keep v0.5.1 as your rollback; extract this ZIP into Documents\FormsHub MAS as a separate FormsHub_MAS_v0.5.2 folder. Do not overlay it onto the old folder.
 
-## Start on your Windows Server machine
+## Start from a clean run
 
-1. Extract the ZIP into `C:\Users\Administrator\Documents\FormsHub MAS`. Keep v0.3/v0.4 as backups; do not merge folders.
-2. Close the old support console with `/exit`. Stop the old KB connector window with Ctrl+C. Port 5080 must be available.
-3. Open the new `FormsHub_MAS_v0.5.1` folder and double-click `Run-POC.cmd`.
-4. It builds the solution, runs local checks, and checks the private review login. If sign-in is needed, complete ChatGPT login using the Contoso account. This is one-time setup for the private login home; no API key is requested or copied.
-5. The launcher opens the KB connector and waits for `/health`. Your existing ReadMe user secret is reused (same UserSecretsId). If the key is missing, the launcher stops instead of guessing. Do not send secrets in chat.
-6. Chrome opens the portal before chat starts. Complete portal sign-in/2FA if prompted. No Enter key is needed: the adapter waits for the real search form, then prints `[Portal] READY`. An existing valid login is reused automatically.
-7. Type a real product-help question at `You:`. Keep your own chat input free of personal/client/secret details because support history is saved locally. If KB cannot support an answer, the existing portal session searches and reads candidates automatically. You do not select/open each ticket or log in for every question.
-8. `/new` starts another case without discarding the portal login. `/exit` closes the portal window while retaining its dedicated profile for next time. Stop the separate KB connector with Ctrl+C when finished. Session expiry/2FA rules are controlled by the portal and can still require sign-in.
-
-Once portal startup is READY, typical question progress is CustomerSupport -> KnowledgeBase -> Portal -> PiiReview -> TicketChecker -> CustomerSupport. An applicable KB answer skips portal access. Greeting/clarification and direct ticket-draft requests keep their existing behavior.
-
-If the console input does not wait for typing, run a single real question from PowerShell in this folder:
+1. In the old support chat, type `/exit`.
+2. In the old ReadMe connector window, press Ctrl+C. Close the old POC Chrome window and any old Portal Activity window. Do not terminate unrelated Chrome or dotnet processes.
+3. Extract this ZIP into `C:\Users\Administrator\Documents\FormsHub MAS`.
+4. Open PowerShell and paste:
 
 ```powershell
-.\Start-Support.cmd --question "I tried exporting a form and it failed. Is there a relevant historical resolution?"
+Set-Location 'C:\Users\Administrator\Documents\FormsHub MAS\FormsHub_MAS_v0.5.2'
+.\Run-POC.cmd
 ```
 
-This is an example question for the live system, not an assertion that a matching ticket or resolution exists. For a useful evaluation, use an issue you know exists in your portal. The code never fabricates a match to make a test pass.
+5. The launcher builds the solution and runs checks. It reuses your existing ReadMe user secret and private Codex ChatGPT login. No new key needs to be pasted. If the private login has expired, follow the sign-in window.
+6. Two additional command windows open: **KB Connector** and **Portal Activity**. Portal Activity opens the dedicated Chrome profile. Log in/complete 2FA there if needed. Wait for `Portal worker READY`. The support chat then starts. Leave both activity windows open.
+7. Use `/new` between independent test cases. Use `/exit` to stop chat. Portal Activity stays open for another chat session; Ctrl+C in that window stops the adapter and its owned browser.
 
-## KB answer presentation in v0.5.1
+If startup says port 5080 is occupied, the old ReadMe connector is still running. Stop that specific window and try again. If the portal worker cannot start, close the previous POC portal window and its dedicated browser, then run `Start-Portal.cmd`. `Start-Support.cmd` reconnects to a running v0.5.2 portal worker. A valid browser session is reused, but expired sessions still require manual authentication.
 
-The coordinator displays the validated KB answer without allowing the final CS model to shorten it. KB instructions request complete documented steps, prerequisites, required/optional fields, and relevant limitations. Console output uses plain headings and numbered steps. One numbered source list contains article titles and URLs. Each displayed response is also saved as `Runs\POC-...\001-answer.md` (the turn number increments); that file preserves Markdown formatting.
+Open `FormsHub.MAS.sln` in Visual Studio to edit. `Build.cmd` rebuilds and checks the code. For this prototype, the command launcher is the simplest way to start all processes in the right order.
 
-## What is connected
+## What changed and why
 
-- CustomerSupport: natural-language conversation, structured KB request, final internal response.
-- KnowledgeBase: existing live ReadMe retrieval and evidence checks (protocol 1.0 unchanged).
-- TicketChecker: actual Codex classification of PII-approved live historical evidence.
-- PiiReview: separate model stage between local portal extraction and TicketChecker/CS; a privacy specialist in addition to the three support roles.
-- Coordinator: automatically routes fallback when KB says ESCALATION_REQUIRED or RETRIEVAL_FAILURE. No copy/paste of handoffs.
-- C# browser adapter: live description search plus a short comment search, at most five distinct candidates from the first result pages. Original full question is preserved separately for review. Literal search is bounded, not exhaustive semantic retrieval.
+- **Query selection:** the old heuristic often reduced a detailed question to generic terms such as `form`, or took the first two long words. The new deterministic planner uses feature/error phrases, context and short fallback variants. It adds no search-planning model call.
+- **Search coverage:** both description and comment searches, up to 6 phrases, 3 pages per search, deduplicated candidates, local relevance ranking, up to 30 ticket inspections. These are bounds, not an exhaustive portal scan. Keywords inside an image are not searchable through the portal text search; context must retrieve the ticket first.
+- **Ticket interpretation:** requested enhancements, explicit development in progress, developer-reported fixes, verified resolutions and proposed workarounds remain distinct. Exact supporting quotes and source kinds cross the structured boundary. An open ticket does not imply work has started. A reported fix does not prove deployment to the current user's environment.
+- **Thread context:** screenshot observations, description and comments retain the same anonymous ticket prefix. Up to four whole tickets are packed into bounded model batches. No borrowing a resolution from a different ticket.
+- **Descriptions:** reads the frontend's actual `bg_long_desc` control where present. Fixes the empty `InnerText` check that excluded textareas containing a value.
+- **Images:** reads rendered inline raster images, up to 3 per ticket and 12 per lookup; uses original pixel resolution where available, otherwise reports displayed-resolution fallback. The known attachment-read GET is enabled only in image mode; the response must contain raster image bytes. No attachment Save/Download button is clicked and no write endpoint is added. Identical images reuse the review within that lookup.
+- **Comment completeness:** the portal counts file posts too. The adapter checks rendered post cards when text-comment count alone does not match, instead of automatically excluding image-bearing tickets. Unverifiable completeness is still reported and withheld.
+- **Long comments:** local filtering runs on the whole item first, then text up to 20,000 filtered characters can be split into bounded sections. Items above that bound, oversized tickets and blocked content are reported as coverage limits.
+- **Windows:** portal login, retrieval and private review progress now live in a separate Portal Activity process. The chat receives structured, reviewed findings over a same-user local named pipe. No public tunnel or listening HTTP port is needed for the portal adapter.
+- **KB presentation:** v0.5.1 full steps, limitations and deduplicated sources are preserved.
 
-## Private POC boundary
+## Settings and efficiency
 
-You authorized processing live ticket text for this private POC. The coordinator's integrated live path uses that approval; it does not inherit a coding assistant's session policy as a product rule. The old standalone probe's legacy disabled path remains available only for backward compatibility, not as the integrated launch path.
+Edit `settings.json` before launching:
 
-Local code drops HTML/images/quoted history/signatures where recognized, redacts recognizable contact/credential/identifier patterns, and blocks suspected residual secrets, injection and oversized items. Residual names and identifying context can still reach the dedicated PII model. It must approve with LOW uncertainty and no residual concerns, followed by local fidelity/detector checks. These checks reduce risk; they do not guarantee anonymity.
+| Setting | Default | Hard bound |
+|---|---:|---:|
+| PortalMaxTickets | 30 | 1–90 |
+| PortalMaxQueries | 6 | 1–10 |
+| PortalPagesPerQuery | 3 | 1–5 |
+| PortalMaxImages | 12 | 0–30 |
 
-TicketChecker receives approved text only. CS receives only approved source text that TicketChecker classified as a confirmed relevant historical resolution; the unchecked model summary is not forwarded. A history match does not prove the current issue shares a root cause or that a prior fix applies now. Missing version/applicability stays unknown.
+Start with the defaults. Raising every limit increases retrieval time and ChatGPT usage. Ranking, deduplication, whole-ticket batching and duplicate-image reuse reduce repeated work; speed has not been benchmarked against your live portal. A lookup has a ten-minute budget. Timeout is a retrieval failure, never evidence that no ticket exists.
 
-This console is the owner's **INTERNAL POC**, not a public customer channel. `customer_releasable=false`, external visibility UNKNOWN, and cross-customer reuse NOT_REVIEWED remain explicit. Reviewed evidence may be shown in this private test; this does not authorize publishing internal material to customers. No ticket is actually submitted, assigned, edited, commented on or deleted. Drafts are local only.
+Search progress shows query index, field, row count, distinct candidates, inspected tickets and image counts without printing raw ticket content. A partial search or extraction/review failure must remain visible in the answer's limitations.
 
-## Storage and authentication
+## Repeat the two acceptance cases
 
-- Existing general Codex ChatGPT login: CS and KB calls.
-- Separate review ChatGPT login: `%LOCALAPPDATA%\FormsHubProbe\codex-home`. `Start-Private-Login.cmd` scopes CODEX_HOME to its child shell and does not overwrite/copy the general login.
-- Dedicated portal Chrome profile: `%LOCALAPPDATA%\FormsHubMAS\PortalBrowser`. It retains authentication and browser storage on this machine under restricted user access. It is separate from your normal Chrome profile and is never copied into the ZIP. Do not share this directory. Browser persistence means this is no longer a wholly ephemeral browser; it may retain browser data as well as login state. No password/2FA value is read by the adapter.
-- Raw portal HTML and prefiltered review input stay out of normal Runs/logs. Model output uses a restricted temporary file, removed after use; cleanup failures block evidence release. Deletion is not secure erasure.
-- CS/KB history and approved internal CS handoffs are saved in `Runs`. Reviewed internal evidence therefore can exist in support history. Do not treat these files as public or upload them without review.
-- Reviewed private finding items are saved outside the source folder in `%LOCALAPPDATA%\FormsHubMAS\InternalFindings`, with restricted access.
-- Codex/provider storage is outside full application control. `--ephemeral` and a private home do not guarantee zero retention.
-- The installed CLI uses your existing paid ChatGPT allowance. No OpenAI API key or model API-credit billing path is introduced. Usage limits still apply; no unlimited-usage claim.
+Use `/new`, then:
 
-## Troubleshooting
+> Can we track ID verification links sent to customers, including whether they have been opened or used and who sent them?
 
-- Old connector running: stop its window with Ctrl+C before `Run-POC.cmd`; the launcher will not kill unrelated processes.
-- Review login unavailable: run `Start-Private-Login.cmd` once, then `Start-Support.cmd`.
-- Missing npm CLI/Node: keep the working installation from v0.3. `settings.json` supports NodePath, CodexJsPath, Model and TimeoutSeconds. The private review login launcher assumes the standard npm install path used in the working setup.
-- Browser login/session expired: the adapter requests sign-in in its existing browser before the next portal lookup. No password/2FA/token export is needed.
-- Blank or failed browser startup: chat does not start until the actual search form is visible. The console prints `PORTAL_NOT_READY` with the failed stage, HTTP/network code and content-free counts. Share that line if it fails; it contains no portal text or credentials. A blank page is not proof the portal has no tickets.
-- `PORTAL_BROWSER_START_FAILED`: close the old POC Chrome window and retry; only one POC instance may own its profile. Do not open that profile manually at the same time.
-- To check only startup with the connector running: `dotnet .\Coordinator\bin\Release\net10.0\FormsHub.Coordinator.dll --portal-check`. It closes the browser after verification; the profile remains saved.
-- Retrieval failed or incomplete: no ticket answer is inferred. Other valid candidates can be used; limits are shown. Portal markup or rendering dependencies may need a targeted update after an actual live failure.
-- No match: only this bounded search found no match. It does not prove the portal contains no relevant ticket.
-- Privacy blocked: the agents could not produce approved evidence, not proof that no solution exists.
-- One-time private login and portal login are different: the former authenticates model review; the latter reads your portal.
+Pass: the known enhancement is found and described accurately. If the record only requests it, the answer says requested—not “being built.” If the search misses it, save the content-free Portal Activity output plus the support response; do not treat that as a passed test.
 
-## Visual Studio and manual commands
+Use `/new`, then:
 
-Open `FormsHub.MAS.sln`. Coordinator is the support startup project; the KB connector must be running separately. The simplest route is the launcher above.
+> On Submitted Forms, moving a form to the next workflow shows “There was a problem processing your request, please contact system administrator.” Has this happened before, and is a fix recorded?
 
-```powershell
-# Close running old/new connector executables before rebuilding their folder.
-dotnet build .\FormsHub.MAS.sln --configuration Release --disable-build-servers -m:1
-.\Start-Private-Login.cmd
-.\Start-Connector.cmd
-# In a second PowerShell window, from the same folder:
-.\Start-Support.cmd
-```
+Pass: a relevant screenshot is read, correlated with its own ticket's fix comment, and the answer distinguishes a development-reported fix from a confirmed deployment/current-user resolution. No fabricated repair instructions.
 
-`--portal off` is a developer option on the coordinator executable for the original KB-only workflow. Default and the supplied launcher use live portal integration. There is no integrated demo/fixture runtime option.
+Also retest the normal “add team and permissions” KB question: it should retain full steps and sources and avoid unnecessary portal lookup.
 
-See `Validation_Report_v0.5.1.md` for exactly what was tested here and what still requires your authenticated Windows run. Previous version notes are retained under `Archive` for provenance, not current startup instructions.
+## Contracts and privacy
+
+KB/CS protocol 1.0 remains unchanged. The portal PII/checker and ticket-finding contracts are version **1.2**. `Shared/Protocol/Ticket_Finding_Schema_v1.2.json` documents the final boundary. `PortalBrowserProbe/Contracts/V12` contains the strict review validators. The old 1.1 contract is not silently relabelled as compatible.
+
+The runtime remains a private, owner-authorized internal POC. Raw portal text and images may reach the private OpenAI PII-review stages through the existing Codex ChatGPT login. TicketChecker and CS receive only reviewed text. This is not a guarantee of perfect anonymization. Names/organization detection is model-dependent; regex alone cannot guarantee removal. Model-reported classification and visual reading also require live quality evaluation.
+
+No ticket creation, edit, deletion, comment posting, seen/flag marking, SQL execution or dynamic-query endpoint is enabled. Search POST and authentication operations remain the explicit exceptions to GET-only reading. Client-side guarding is not a substitute for server-enforced read-only credentials.
+
+Raw content is not written to ordinary Runs logs. Image input and model output use restricted temporary files; cleanup is best effort, not secure erasure. The dedicated persistent Chrome profile retains authentication and may retain browsing data. OpenAI retention follows the account/service settings; this package does not promise zero retention. Reviewed internal findings can be saved outside the source folder and reviewed support handoffs remain in Runs. Do not share those files or your browser/Codex profile in a source ZIP.
+
+## Verification status
+
+See `Validation_Report_v0.5.2.md`. Local checks use synthetic fixtures; the application runtime uses the live KB and portal. No real portal login or new real model calls were performed in this build environment. Your two live acceptance cases are pending, not claimed passed.

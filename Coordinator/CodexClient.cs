@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 namespace FormsHub.Coordinator;
 
-public sealed record Settings(string Model="gpt-5.6-sol", string CodexJsPath="", string NodePath="node.exe", int TimeoutSeconds=180);
+public sealed record Settings(string Model="gpt-5.6-sol", string CodexJsPath="", string NodePath="node.exe", int TimeoutSeconds=180, int PortalMaxTickets=30, int PortalMaxQueries=6, int PortalPagesPerQuery=3, int PortalMaxImages=12);
 
 /// <summary>Calls the official npm-installed Codex CLI via Node, without cmd.exe command interpolation.
 /// Customer text goes to stdin, never into a command line. No OpenAI SDK/API key is used.</summary>
