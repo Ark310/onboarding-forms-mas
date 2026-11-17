@@ -14,6 +14,10 @@
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Built with Claude Code](https://img.shields.io/badge/Built%20with-Claude%20Code-d97757?logo=anthropic)
 
+<!-- showcase:banner:start -->
+> 🧭 Part of **Abdul Raqeeb Khatri's portfolio**: [📂 Hub](https://github.com/Ark310/portfolio) · [🌐 Site](https://ark310.github.io) · [💼 Experience](https://github.com/Ark310/experience)
+<!-- showcase:banner:end -->
+
 ## Overview
 
 **FormsHub** (a pseudonym; the product's real name is withheld for confidentiality) is the company's SaaS product for anti-money-laundering (AML/KYC) client onboarding. Applicants fill in
@@ -37,6 +41,20 @@ operator. The operator asks a question in a small local web chat:
 
 It is explicitly a **single-operator LOCAL INTERNAL POC** on `127.0.0.1`, not a customer-facing service. It went
 through nine releases in one week (v0.2 → v0.6.1, 14–21 October 2026).
+
+<!-- showcase:why-impact:start -->
+## 💡 Why I Built It
+
+Support answers for the product were split between the documentation site and years of old tickets in the support portal, and finding them by hand was slow. Old tickets also contain customer names and contact details that must never be pasted into an AI chat. I wanted one question box that checks the docs first, then the ticket history, and only shows ticket evidence after the personal data has been removed.
+
+## 📈 Impact
+
+- Replaced two manual searches with one automatic pipeline: docs first, then a bounded read-only ticket search capped at 30 tickets, 6 queries and 12 images
+- Final release passes 212 automated checks: 77 workflow, 16 KB contract, 98 privacy, 16 ReadMe and 5 browser readiness
+- One recorded live run reviewed 30 tickets, 178 text items and 12 images in about 520 seconds, without any write access to the portal
+
+`9 releases in 8 days` · `212 checks` · `4 live agent roles`
+<!-- showcase:why-impact:end -->
 
 ## Features
 
@@ -255,3 +273,11 @@ Designed and built by Abdul Raqeeb Khatri, with Claude Code and Codex as AI pair
 ## License
 
 [MIT](LICENSE) © 2026 Abdul Raqeeb Khatri
+
+<!-- showcase:footer:start -->
+---
+
+<p align="center"><a href="https://github.com/Ark310/portfolio">← Back to the portfolio hub</a> · <a href="https://ark310.github.io">Interactive site</a> · <a href="https://github.com/Ark310/experience">Experience</a></p>
+
+**Related projects:** [Enterprise Knowledge Platform](https://github.com/Ark310/enterprise-knowledge-platform) · [Knowledge Base Assistant](https://github.com/Ark310/knowledge-base-assistant) · [Confluence to Guide Converter](https://github.com/Ark310/confluence-to-guide-converter)
+<!-- showcase:footer:end -->
