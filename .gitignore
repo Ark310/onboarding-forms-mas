@@ -1,10 +1,30 @@
+# build output
 **/bin/
 **/obj/
 .vs/
 *.user
 *.suo
+
+# secrets and local config (the ReadMe key lives in .NET User Secrets)
 .env
 .env.*
 secrets.json
-logs/
+*.dpapi
+auth.json
+codex-home/
+
+# runtime data: per-case hand-offs, portal probe output, logs (may contain real support content)
 Runs/
+**/Output/
+logs/
+*.log
+*.jsonl
+!Tests/tool-events.synthetic.jsonl
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
